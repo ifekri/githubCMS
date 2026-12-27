@@ -240,7 +240,8 @@ Workflow در `.github/workflows/deploy.yml` آماده است:
 1. کد را روی شاخه `main` مخزن GitHub قرار دهید (`.env`، `.neon` و `Tokens.CMS` هرگز Push نشوند).
 2. در **Settings → Pages → Build and deployment** گزینه **Source** را روی **GitHub Actions** بگذارید.
 3. در **Settings → Secrets and variables → Actions**:
-   - **Secret (اختیاری ولی توصیه‌شده):** `DATABASE_POSTGRES_URI` = رشته اتصال دیتابیس، تا تست‌های یکپارچه در CI هم اجرا شوند (در نبود آن این تست‌ها Skip می‌شوند).
+   - **Secret:** `DATABASE_POSTGRES_URI` = رشته اتصال دیتابیس (برای تست‌های یکپارچه در CI و همگام‌سازی مدیر).
+   - **Secret:** `ADMIN_EMAIL` و `ADMIN_PASSWORD` = اطلاعات ورود مدیر؛ Workflow در هر اجرا با `npm run db:admin` حساب مدیر را می‌سازد یا رمز آن را با این مقادیر همگام می‌کند. با تغییر این Secretها، کافی است Workflow را دوباره اجرا کنید (Push جدید یا `workflow_dispatch`).
    - **Variable (اختیاری):** `API_URL` = آدرس تابع `cms`؛ اگر تعریف نشود، همان مقدار موجود در `public/token.json` استفاده می‌شود.
 4. با هر Push روی `main`، مراحل `npm ci`، تست، Build و انتشار روی Pages انجام می‌شود.
 
