@@ -37,7 +37,6 @@ function siteLayout(
             <input type="search" name="q" placeholder="جستجو…" value="${opts.search ?? ''}" aria-label="جستجو در نوشته‌ها">
             <button class="btn btn-sm btn-ghost" type="submit">جستجو</button>
           </form>
-          <a class="btn btn-sm btn-outline" href="#/admin">مدیریت</a>
         </div>
       </div>
     </header>

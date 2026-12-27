@@ -115,6 +115,8 @@ describe('public home view', () => {
     expect(htmlOut).toContain('فناوری');
     expect(htmlOut).toContain('#/post/good-post');
     expect(htmlOut).toContain('#/page/about');
+    // The admin panel is reachable only by its direct URL, never linked from the public site.
+    expect(root.querySelector('a[href^="#/admin"]')).toBeNull();
     expect(listPosts).toHaveBeenCalledWith(expect.objectContaining({ status: 'published', limit: 6, offset: 0, q: '' }));
 
     const searchInput = root.querySelector<HTMLInputElement>('form[data-search] input[name="q"]')!;
