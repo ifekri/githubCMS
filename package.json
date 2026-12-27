@@ -1,0 +1,36 @@
+{
+  "name": "github-cms",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Persian RTL CMS: static TypeScript admin/blog on GitHub Pages with Neon PostgreSQL, Neon Functions and Neon Object Storage.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node --watch server/src/index.ts",
+    "api": "node server/src/index.ts",
+    "db:migrate": "node server/src/migrate-cli.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@neon/config": "^1.20.0",
+    "@neon/env": "^2.2.1",
+    "@neon/functions": "^0.12.1",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

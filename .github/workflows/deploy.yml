@@ -1,0 +1,70 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Runtime config of the static site lives in public/token.json and points at
+      # the deployed `cms` Neon Function. Optionally override it with the repository
+      # variable API_URL (Settings → Secrets and variables → Actions → Variables).
+      - name: Point frontend at the deployed API
+        if: ${{ vars.API_URL != '' }}
+        run: |
+          node -e "const fs=require('fs');fs.writeFileSync('public/token.json', JSON.stringify({apiUrl: process.env.API_URL}, null, 2) + '\n')"
+        env:
+          API_URL: ${{ vars.API_URL }}
+
+      # Unit tests always run; the PostgreSQL integration tests use an isolated
+      # schema that is dropped afterwards, and are skipped if the secret is missing.
+      - name: Test
+        run: npm test
+        env:
+          DATABASE_POSTGRES_URI: ${{ secrets.DATABASE_POSTGRES_URI }}
+
+      - name: Build
+        run: npm run build
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
