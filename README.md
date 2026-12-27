@@ -133,10 +133,10 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 
 | متغیر | مصرف | توضیح |
 | --- | --- | --- |
-| `DATABASE_POSTGRES_URI` | مایگریشن محلی / تست یکپارچه | رشته اتصال دستی؛ در نبود آن `DATABASE_URL` استفاده می‌شود. `sslmode=require` به SSL با بررسی گواهی تبدیل می‌شود. |
+| `DATABASE_POSTGRES_URI` | مایگریشن محلی / تست یکپارچه / GitHub Actions | رشته اتصال دستی؛ در نبود آن `DATABASE_URL` استفاده می‌شود. در GitHub Secret باید **همان دیتابیس `DATABASE_URL` توابع Neon** باشد تا مدیر و تست‌ها روی دیتابیس واقعی سایت اعمال شوند. `sslmode=require` به SSL با بررسی گواهی تبدیل می‌شود. |
 | `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | تزریق Neon به توابع / محلی | توسط `neon env pull` یا `neon deploy` نوشته می‌شوند؛ دستی ویرایش نکنید. |
 | `JWT_SECRET` | تابع `cms` (اجباری) | حداقل ۱۶ نویسه؛ با `neon.ts` به تابع تزریق می‌شود. |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | فقط `npm run db:migrate` | وقتی جدول کاربران خالی است، اولین مدیر ساخته می‌شود (رمز حداقل ۸ نویسه). |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `npm run db:migrate` / `npm run db:admin` | ساخت مدیر اولیه هنگام خالی‌بودن جدول کاربران؛ `db:admin` حساب مدیر را با این مقادیر همگام می‌کند (رمز حداقل ۸ نویسه). |
 | `CORS_ORIGIN` | تابع `cms` (اختیاری) | پیش‌فرض `*`؛ می‌توانید دامنه Pages خود را بگذارید. |
 | `AWS_*` | تابع `cms` و `media` | هنگام دیپلوی باکت توسط Neon تزریق و در `.env` هم نوشته می‌شود (برای `neon dev`). |
 | `PORT` | فقط API محلی | پیش‌فرض `8787`. |
@@ -240,8 +240,8 @@ Workflow در `.github/workflows/deploy.yml` آماده است:
 1. کد را روی شاخه `main` مخزن GitHub قرار دهید (`.env`، `.neon` و `Tokens.CMS` هرگز Push نشوند).
 2. در **Settings → Pages → Build and deployment** گزینه **Source** را روی **GitHub Actions** بگذارید.
 3. در **Settings → Secrets and variables → Actions**:
-   - **Secret:** `DATABASE_POSTGRES_URI` = رشته اتصال دیتابیس (برای تست‌های یکپارچه در CI و همگام‌سازی مدیر).
-   - **Secret:** `ADMIN_EMAIL` و `ADMIN_PASSWORD` = اطلاعات ورود مدیر؛ Workflow در هر اجرا با `npm run db:admin` حساب مدیر را می‌سازد یا رمز آن را با این مقادیر همگام می‌کند. با تغییر این Secretها، کافی است Workflow را دوباره اجرا کنید (Push جدید یا `workflow_dispatch`).
+   - **Secret:** `DATABASE_POSTGRES_URI` = رشته اتصال همان دیتابیسی که تابع `cms` استفاده می‌کند (در تست‌های یکپارچه CI و همگام‌سازی مدیر به کار می‌رود). مقدار درست همان `DATABASE_URL` است که `neon deploy` در `.env` می‌نویسد.
+   - **Secret:** `ADMIN_EMAIL` و `ADMIN_PASSWORD` = اطلاعات ورود مدیر؛ Workflow در هر اجرا با `npm run db:admin` حساب مدیر را می‌سازد یا ایمیل/رمز آن را با این مقادیر همگام می‌کند (در حالت تک‌مدیره، تغییر ایمیل همان حساب را تغییر نام می‌دهد). با تغییر این Secretها، کافی است Workflow را دوباره اجرا کنید (Push جدید یا `workflow_dispatch`).
    - **Variable (اختیاری):** `API_URL` = آدرس تابع `cms`؛ اگر تعریف نشود، همان مقدار موجود در `public/token.json` استفاده می‌شود.
 4. با هر Push روی `main`، مراحل `npm ci`، تست، Build و انتشار روی Pages انجام می‌شود.
 

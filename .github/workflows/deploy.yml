@@ -48,7 +48,7 @@ jobs:
           DATABASE_POSTGRES_URI: ${{ secrets.DATABASE_POSTGRES_URI }}
 
       # GitHub Actions secrets are the source of truth for the admin login:
-      # creates the account, or updates its password when the secret changes.
+      # creates the account, or updates its email/password when a secret changes.
       - name: Sync admin account from GitHub secrets
         run: |
           if [ -z "$DATABASE_POSTGRES_URI" ] || [ -z "$ADMIN_EMAIL" ] || [ -z "$ADMIN_PASSWORD" ]; then
