@@ -70,7 +70,8 @@ CREATE INDEX IF NOT EXISTS media_created_at_idx ON media (created_at DESC);
 
 CREATE TABLE IF NOT EXISTS settings (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  site_title text NOT NULL DEFAULT 'سایت من',
+  language text NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'fa')),
+  site_title text NOT NULL DEFAULT 'My Site',
   tagline text NOT NULL DEFAULT '',
   description text NOT NULL DEFAULT '',
   footer_text text NOT NULL DEFAULT '',
@@ -83,7 +84,8 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
--- Upgrade databases created before the SEO settings existed.
+-- Upgrade databases created before the bilingual / SEO settings existed.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT 'en';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS site_url text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS og_image text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS keywords text NOT NULL DEFAULT '';

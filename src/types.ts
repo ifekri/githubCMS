@@ -1,4 +1,5 @@
 export type Status = 'draft' | 'published';
+export type Language = 'en' | 'fa';
 
 export interface User {
   id: string;
@@ -63,6 +64,7 @@ export interface MediaItem {
 
 export interface Settings {
   id: number;
+  language: Language;
   site_title: string;
   tagline: string;
   description: string;

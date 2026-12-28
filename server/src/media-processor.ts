@@ -12,7 +12,7 @@ const MAX_DIMENSION = 1600;
 const WEBP_QUALITY = 82;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = new RegExp(`^${MEDIA_ORIGINALS_PREFIX}([0-9a-f-]{36})\\.[a-z0-9]+$`, 'i');
-const INVALID_IMAGE_MESSAGE = 'فایل تصویر معتبر نیست یا پردازش آن ممکن نشد';
+const INVALID_IMAGE_MESSAGE = 'The image file is invalid or could not be processed';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

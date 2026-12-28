@@ -1,4 +1,16 @@
-export function formatDate(iso: string | null | undefined, withTime = false): string {
+import type { Language } from '../types.ts';
+import { localeOf, translate } from './i18n.ts';
+
+/** Formats a number using the digits/grouping of the active site language. */
+export function formatNumber(value: number, lang: Language = 'en', options?: Intl.NumberFormatOptions): string {
+  try {
+    return new Intl.NumberFormat(localeOf(lang).dateLocale, options).format(value);
+  } catch {
+    return String(value);
+  }
+}
+
+export function formatDate(iso: string | null | undefined, withTime = false, lang: Language = 'en'): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
@@ -6,16 +18,16 @@ export function formatDate(iso: string | null | undefined, withTime = false): st
     ? { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }
     : { year: 'numeric', month: 'long', day: 'numeric' };
   try {
-    return new Intl.DateTimeFormat('fa-IR', options).format(date);
+    return new Intl.DateTimeFormat(localeOf(lang).dateLocale, options).format(date);
   } catch {
     return date.toISOString().slice(0, withTime ? 16 : 10).replace('T', ' ');
   }
 }
 
-export function readingTime(text: string): string {
+export function readingTime(text: string, lang: Language = 'en'): string {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.round(words / 200));
-  return `${minutes.toLocaleString('fa-IR')} دقیقه مطالعه`;
+  return translate(lang, 'common.readTime', { minutes: formatNumber(minutes, lang) });
 }
 
 /** Parses "a, b, c" or "a، b" into a clean deduplicated tag list. */

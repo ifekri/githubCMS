@@ -1,3 +1,5 @@
+import { domLang, translate } from './i18n.ts';
+
 export interface AppConfig {
   apiUrl: string;
 }
@@ -26,5 +28,5 @@ export async function loadConfig(
   if (typeof envUrl === 'string' && envUrl.trim()) {
     return { apiUrl: envUrl.trim().replace(/\/+$/, '') };
   }
-  throw new Error('آدرس سرور API تنظیم نشده است. فایل public/token.json را ویرایش کنید (کلید apiUrl).');
+  throw new Error(translate(domLang(), 'error.noApi'));
 }

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_SETTINGS, type AppContext } from '../src/context.ts';
 import { ApiClient } from '../src/lib/api.ts';
 import { Cms } from '../src/lib/cms.ts';
+import { langOf, localeOf, translator } from '../src/lib/i18n.ts';
 import { basePrefix, parsePath } from '../src/lib/router.ts';
 import { renderSeoHead, resolveSiteUrl } from '../src/lib/seo.ts';
 import type { Category, Page, Post } from '../src/types.ts';
@@ -94,8 +95,9 @@ function outputPath(routePath: string): string {
   return segments.length ? path.join(distDir, ...segments, 'index.html') : path.join(distDir, 'index.html');
 }
 
-function renderDocument(template: string, head: string, body = ''): string {
+function renderDocument(template: string, head: string, body = '', locale: { htmlLang: string; dir: string } = { htmlLang: 'en', dir: 'ltr' }): string {
   let doc = template.replace(/<title>[\s\S]*?<\/title>\s*/i, '');
+  doc = doc.replace(/<html[^>]*>/i, () => `<html lang="${locale.htmlLang}" dir="${locale.dir}">`);
   if (doc.includes('<!--seo-->')) doc = doc.replace('<!--seo-->', () => head);
   else doc = doc.replace('</head>', () => `${head}\n  </head>`);
   if (body) doc = doc.replace('<div id="app"></div>', () => `<div id="app">${body}</div>`);
@@ -124,7 +126,7 @@ function rssXml(siteUrl: string, settings: typeof DEFAULT_SETTINGS, posts: Post[
       return `    <item>\n      <title>${xmlEscape(post.title)}</title>\n      <link>${xmlEscape(link)}</link>\n      <guid isPermaLink="true">${xmlEscape(link)}</guid>\n      ${pubDate}\n      <description>${xmlEscape(description)}</description>\n    </item>`;
     })
     .join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${xmlEscape(settings.site_title)}</title>\n    <link>${xmlEscape(`${siteUrl}/`)}</link>\n    <description>${xmlEscape(settings.description || settings.tagline || settings.site_title)}</description>\n    <language>fa-IR</language>\n    <atom:link href="${xmlEscape(`${siteUrl}/rss.xml`)}" rel="self" type="application/rss+xml"/>\n${items}\n  </channel>\n</rss>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n  <channel>\n    <title>${xmlEscape(settings.site_title)}</title>\n    <link>${xmlEscape(`${siteUrl}/`)}</link>\n    <description>${xmlEscape(settings.description || settings.tagline || settings.site_title)}</description>\n    <language>${xmlEscape(localeOf(langOf(settings)).htmlLang)}</language>\n    <atom:link href="${xmlEscape(`${siteUrl}/rss.xml`)}" rel="self" type="application/rss+xml"/>\n${items}\n  </channel>\n</rss>\n`;
 }
 
 function robotsTxt(siteUrl: string): string {
@@ -160,6 +162,9 @@ async function main(): Promise<void> {
     warn('API URL not found; writing SPA shell only');
   }
 
+  const lang = langOf(settings);
+  const locale = localeOf(lang);
+  const t = translator(lang);
   const envSite = process.env.SITE_URL?.trim() || defaultSiteUrl();
   const siteUrl = resolveSiteUrl(settings, envSite);
   const ctx: AppContext = {
@@ -179,7 +184,7 @@ async function main(): Promise<void> {
     const head = renderSeoHead(view.seo, settings, siteUrl);
     const file = outputPath(routePath);
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, renderDocument(template, head, view.html.value), 'utf8');
+    await writeFile(file, renderDocument(template, head, view.html.value, locale), 'utf8');
   };
 
   const sitemapEntries: Array<{ path: string; lastmod?: string }> = [{ path: '/' }];
@@ -247,7 +252,7 @@ async function main(): Promise<void> {
         settings,
         siteUrl,
       );
-      await writeFile(path.join(distDir, 'index.html'), renderDocument(template, homeHead), 'utf8');
+      await writeFile(path.join(distDir, 'index.html'), renderDocument(template, homeHead, '', locale), 'utf8');
     }
   } catch {
     // dist/index.html created by Vite should exist
@@ -256,19 +261,19 @@ async function main(): Promise<void> {
   try {
     const notFoundView = apiOk ? await buildNotFoundView(ctx) : null;
     const head = renderSeoHead(
-      notFoundView?.seo ?? { title: `یافت نشد | ${settings.site_title}`, noindex: true },
+      notFoundView?.seo ?? { title: t('site.notFoundSeo', { site: settings.site_title }), noindex: true },
       settings,
       siteUrl,
     );
-    await writeFile(path.join(distDir, '404.html'), renderDocument(template, head, notFoundView?.html.value ?? ''), 'utf8');
+    await writeFile(path.join(distDir, '404.html'), renderDocument(template, head, notFoundView?.html.value ?? '', locale), 'utf8');
   } catch (err) {
     warn('404.html generation failed', err);
   }
 
   try {
-    const adminHead = renderSeoHead({ title: `پنل مدیریت | ${settings.site_title}`, noindex: true }, settings, siteUrl);
+    const adminHead = renderSeoHead({ title: `${t('admin.panel')} | ${settings.site_title}`, noindex: true }, settings, siteUrl);
     await mkdir(path.join(distDir, 'admin'), { recursive: true });
-    await writeFile(path.join(distDir, 'admin', 'index.html'), renderDocument(template, adminHead), 'utf8');
+    await writeFile(path.join(distDir, 'admin', 'index.html'), renderDocument(template, adminHead, '', locale), 'utf8');
   } catch (err) {
     warn('admin shell generation failed', err);
   }

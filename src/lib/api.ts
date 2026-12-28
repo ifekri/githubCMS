@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+import type { Language } from '../types.ts';
+import { translate } from './i18n.ts';
+
 export type QueryParams = Record<string, string | number | undefined | null>;
 
 export interface RequestOptions {
@@ -22,6 +25,8 @@ export interface RequestOptions {
 /** Thin fetch wrapper for the CMS REST API: JSON in/out, Bearer auth, typed errors. */
 export class ApiClient {
   readonly baseUrl: string;
+  /** Language used for Accept-Language and client-side fallback messages. */
+  lang: Language = 'en';
   private token: string | null = null;
   private readonly fetchImpl: typeof fetch;
 
@@ -34,6 +39,10 @@ export class ApiClient {
     this.token = token;
   }
 
+  setLang(lang: Language): void {
+    this.lang = lang;
+  }
+
   async request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, opts: RequestOptions = {}): Promise<T> {
     const url = new URL(this.baseUrl + path);
     if (opts.query) {
@@ -41,7 +50,7 @@ export class ApiClient {
         if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
       }
     }
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { 'Accept-Language': this.lang };
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
 
@@ -53,20 +62,20 @@ export class ApiClient {
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       });
     } catch {
-      throw new ApiError(0, 'ارتباط با سرور برقرار نشد. اتصال اینترنت و آدرس سرور را بررسی کنید.', 'network_error');
+      throw new ApiError(0, translate(this.lang, 'error.network'), 'network_error');
     }
     return this.parse<T>(res);
   }
 
   /** POST a raw body (image upload) with auth headers. */
   async upload<T>(path: string, body: Blob, headers: Record<string, string> = {}): Promise<T> {
-    const finalHeaders: Record<string, string> = { ...headers };
+    const finalHeaders: Record<string, string> = { ...headers, 'Accept-Language': this.lang };
     if (this.token) finalHeaders.Authorization = `Bearer ${this.token}`;
     let res: Response;
     try {
       res = await this.fetchImpl(new URL(this.baseUrl + path).toString(), { method: 'POST', headers: finalHeaders, body });
     } catch {
-      throw new ApiError(0, 'ارتباط با سرور برقرار نشد. اتصال اینترنت و آدرس سرور را بررسی کنید.', 'network_error');
+      throw new ApiError(0, translate(this.lang, 'error.network'), 'network_error');
     }
     return this.parse<T>(res);
   }
@@ -83,7 +92,7 @@ export class ApiClient {
 
     if (!res.ok) {
       const err = (data ?? {}) as { error?: string; code?: string; fields?: Record<string, string> };
-      throw new ApiError(res.status, err.error ?? `خطای سرور (${res.status})`, err.code ?? 'error', err.fields);
+      throw new ApiError(res.status, err.error ?? translate(this.lang, 'error.server', { status: res.status }), err.code ?? 'error', err.fields);
     }
     return data as T;
   }

@@ -1,4 +1,5 @@
 import { ApiError } from './api.ts';
+import { domLang, translate } from './i18n.ts';
 import { toast } from './toast.ts';
 
 /**
@@ -51,7 +52,7 @@ export function showFormError(form: HTMLFormElement, err: unknown): void {
     return;
   }
   const general = form.querySelector<HTMLElement>('.form-error');
-  const message = err instanceof Error && err.message ? err.message : 'خطای نامشخص رخ داد';
+  const message = err instanceof Error && err.message ? err.message : translate(domLang(), 'common.errorUnknown');
   if (general) general.textContent = message;
   toast(message, 'error');
 }

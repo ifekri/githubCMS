@@ -5,6 +5,7 @@ import { clearSession, loadSession, saveSession } from './lib/auth.ts';
 import { Cms } from './lib/cms.ts';
 import { loadConfig } from './lib/config.ts';
 import { html, setHtml } from './lib/html.ts';
+import { applyDocumentLang, domLang, langOf, translator } from './lib/i18n.ts';
 import { browserUrl, buildPath, loginRedirectTarget, parseHash, parsePath } from './lib/router.ts';
 import { applySeo } from './lib/seo.ts';
 import type { Settings } from './types.ts';
@@ -21,21 +22,22 @@ function loading(): void {
   if (root.childElementCount > 0) return;
   setHtml(
     root,
-    html`<div class="page-loading" role="status" aria-label="در حال بارگذاری"><span class="spinner"></span></div>`,
+    html`<div class="page-loading" role="status" aria-label="${translator(domLang())('common.loading')}"><span class="spinner"></span></div>`,
   );
 }
 
 function renderFatal(err: unknown): void {
-  const message = err instanceof Error && err.message ? err.message : 'خطای نامشخص رخ داد';
+  const t = translator(domLang());
+  const message = err instanceof Error && err.message ? err.message : t('common.errorUnknown');
   setHtml(
     root,
     html`<div class="fatal">
       <div class="card fatal-card">
-        <h1>مشکلی پیش آمد</h1>
+        <h1>${t('common.errorTitle')}</h1>
         <p class="muted">${message}</p>
         <div class="fatal-actions">
-          <button class="btn btn-primary" type="button" id="retry-btn">تلاش دوباره</button>
-          <a class="btn btn-ghost" href="${buildPath('/')}">صفحه اصلی</a>
+          <button class="btn btn-primary" type="button" id="retry-btn">${t('common.retry')}</button>
+          <a class="btn btn-ghost" href="${buildPath('/')}">${t('common.home')}</a>
         </div>
       </div>
     </div>`,
@@ -44,15 +46,16 @@ function renderFatal(err: unknown): void {
 }
 
 function renderAdminNotFound(ctx: AppContext): void {
+  const t = translator(langOf(ctx.settings));
   setHtml(
     root,
     adminLayout(
       ctx,
       'dashboard',
-      'یافت نشد',
+      t('admin.notFound'),
       html`<div class="card empty-state">
-        <p class="empty-title">صفحه مورد نظر در پنل مدیریت یافت نشد.</p>
-        <a class="btn btn-primary" href="${buildPath('/admin')}">بازگشت به داشبورد</a>
+        <p class="empty-title">${t('admin.notFoundText')}</p>
+        <a class="btn btn-primary" href="${buildPath('/admin')}">${t('admin.backToDashboard')}</a>
       </div>`,
     ),
   );
@@ -113,6 +116,8 @@ async function boot(): Promise<void> {
     if (err instanceof ApiError && err.status === 0) throw err;
   }
 
+  applyDocumentLang(langOf(settings));
+  api.setLang(langOf(settings));
   const ctx: AppContext = {
     cms,
     session,
@@ -134,6 +139,8 @@ async function boot(): Promise<void> {
     },
     setSettings(next) {
       ctx.settings = next;
+      applyDocumentLang(langOf(next));
+      api.setLang(langOf(next));
     },
     setTitle(title) {
       document.title = title ? `${title} | ${ctx.settings.site_title}` : ctx.settings.site_title;

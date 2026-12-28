@@ -250,10 +250,12 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     const initial = await pub.getSettings();
     expect(initial.id).toBe(1);
     expect(initial.site_title.length).toBeGreaterThan(0);
+    expect(initial.language).toBe('en');
 
     await expect(pub.saveSettings({ site_title: 'هک' })).rejects.toMatchObject({ status: 401 });
 
     const seo = await admin.saveSettings({
+      language: 'fa',
       site_title: 'سایت آزمایشی',
       tagline: 'شعار تست',
       description: 'توضیح',
@@ -264,6 +266,7 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
       google_verification: 'google-code',
       bing_verification: 'bing-code',
     });
+    expect(seo.language).toBe('fa');
     expect(seo.site_title).toBe('سایت آزمایشی');
     expect(seo.tagline).toBe('شعار تست');
     expect(seo.site_url).toBe('https://example.com/blog');
@@ -271,6 +274,7 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     expect((await pub.getSettings()).keywords).toBe('فناوری، وب');
     expect((await pub.getSettings()).google_verification).toBe('google-code');
     await expect(admin.saveSettings({ site_title: '' })).rejects.toMatchObject({ status: 422 });
+    await expect(admin.saveSettings({ language: 'de' as 'fa' })).rejects.toMatchObject({ status: 422 });
     await expect(admin.saveSettings({ site_url: 'ftp://example.com' })).rejects.toMatchObject({ status: 422 });
     await expect(admin.saveSettings({ og_image: 'javascript:alert(1)' })).rejects.toMatchObject({ status: 422 });
     await expect(admin.saveSettings({})).rejects.toMatchObject({ status: 422 });

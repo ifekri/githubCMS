@@ -39,13 +39,15 @@ describe('format helpers', () => {
     expect(stripMarkdown('# عنوان\n\nمتن **پررنگ** و [لینک](https://a.com)\n\n```\ncode\n```')).toBe('عنوان متن پررنگ و لینک');
   });
 
-  it('formats dates in Persian calendar', () => {
-    expect(formatDate('2026-01-01T10:00:00Z')).toMatch(/۱۴۰۴/);
+  it('formats dates in English by default and Persian calendar for Persian', () => {
+    expect(formatDate('2026-01-01T10:00:00Z')).toBe('January 1, 2026');
+    expect(formatDate('2026-01-01T10:00:00Z', false, 'fa')).toMatch(/۱۴۰۴/);
     expect(formatDate(null)).toBe('—');
     expect(formatDate('not-a-date')).toBe('—');
   });
 
-  it('computes reading time', () => {
-    expect(readingTime('یک دو سه')).toBe('۱ دقیقه مطالعه');
+  it('computes reading time in the selected language', () => {
+    expect(readingTime('one two three')).toBe('1 min read');
+    expect(readingTime('یک دو سه', 'fa')).toBe('۱ دقیقه مطالعه');
   });
 });

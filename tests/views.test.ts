@@ -40,7 +40,7 @@ describe('login view', () => {
     document.body.appendChild(root);
 
     renderLogin(root, ctx, '/admin/posts');
-    expect(root.querySelector('h1')?.textContent).toBe('ورود به پنل مدیریت');
+    expect(root.querySelector('h1')?.textContent).toBe('Sign in to admin');
 
     (root.querySelector('#email') as HTMLInputElement).value = 'admin@cms.local';
     (root.querySelector('#password') as HTMLInputElement).value = 'secret-pass';

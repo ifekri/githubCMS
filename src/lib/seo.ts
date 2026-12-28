@@ -1,5 +1,6 @@
 import type { Settings } from '../types.ts';
 import { escapeHtml } from './html.ts';
+import { langOf, localeOf } from './i18n.ts';
 import { basePrefix } from './router.ts';
 
 export interface SeoMeta {
@@ -49,6 +50,7 @@ function metaTag(attr: 'name' | 'property', key: string, value: string): string 
 /** Renders the full SEO head fragment (title, meta, canonical, Open Graph, Twitter, JSON-LD). */
 export function renderSeoHead(meta: SeoMeta, settings: Settings, siteUrl: string): string {
   const origin = (siteUrl ?? '').replace(/\/+$/, '');
+  const locale = localeOf(langOf(settings));
   const description = (meta.description ?? settings.description ?? '').trim();
   const canonical = !meta.noindex && meta.path ? absoluteUrl(meta.path, origin) : '';
   const imageRaw = meta.image?.trim() || settings.og_image?.trim() || '';
@@ -67,7 +69,7 @@ export function renderSeoHead(meta: SeoMeta, settings: Settings, siteUrl: string
   if (keywords.length) tags.push(metaTag('name', 'keywords', keywords.join(', ')));
 
   tags.push(metaTag('property', 'og:site_name', settings.site_title));
-  tags.push(metaTag('property', 'og:locale', 'fa_IR'));
+  tags.push(metaTag('property', 'og:locale', locale.ogLocale));
   tags.push(metaTag('property', 'og:type', meta.type ?? 'website'));
   tags.push(metaTag('property', 'og:title', meta.title));
   if (description) tags.push(metaTag('property', 'og:description', description));

@@ -1,30 +1,33 @@
 import type { AppContext } from '../context.ts';
 import { copyText } from '../lib/clipboard.ts';
-import { formatDate, truncate } from '../lib/format.ts';
+import { formatDate, formatNumber, truncate } from '../lib/format.ts';
 import { bindSubmit, fieldValue } from '../lib/forms.ts';
 import { html, raw, setHtml, type SafeHtml } from '../lib/html.ts';
+import { langOf, translator, type Translator } from '../lib/i18n.ts';
 import { buildPath, type ParsedRoute } from '../lib/router.ts';
 import { slugify } from '../lib/slug.ts';
 import { toast } from '../lib/toast.ts';
-import type { Category, CategoryInput } from '../types.ts';
+import type { Category, CategoryInput, Language } from '../types.ts';
 import { adminLayout, bindAdminChrome } from './admin.ts';
 import { emptyState } from './components.ts';
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '۰ کیلوبایت';
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('fa-IR')} کیلوبایت`;
-  return `${(bytes / (1024 * 1024)).toLocaleString('fa-IR', { maximumFractionDigits: 1 })} مگابایت`;
+function formatBytes(bytes: number, lang: Language, t: Translator): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${t('admin.unitKb')}`;
+  if (bytes < 1024 * 1024) return `${formatNumber(Math.max(1, Math.round(bytes / 1024)), lang)} ${t('admin.unitKb')}`;
+  return `${formatNumber(bytes / (1024 * 1024), lang, { maximumFractionDigits: 1 })} ${t('admin.unitMb')}`;
 }
 
 // ── Categories ──────────────────────────────────────────────────────────────
 
 export async function renderCategoryList(root: HTMLElement, ctx: AppContext, _route: ParsedRoute): Promise<void> {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
   const categories = await ctx.cms.listCategories({ limit: 100, sort: 'name', order: 'asc' });
 
   const table = categories.items.length
     ? html`<div class="table-wrap">
         <table class="table">
-          <thead><tr><th>نام</th><th>توضیحات</th><th><span class="sr-only">عملیات</span></th></tr></thead>
+          <thead><tr><th>${t('admin.name')}</th><th>${t('admin.description')}</th><th><span class="sr-only">${t('admin.actions')}</span></th></tr></thead>
           <tbody>
             ${categories.items.map(
               (c) =>
@@ -35,9 +38,9 @@ export async function renderCategoryList(root: HTMLElement, ctx: AppContext, _ro
                   </td>
                   <td class="muted">${c.description ? truncate(c.description, 70) : '—'}</td>
                   <td class="cell-actions">
-                    <a class="btn btn-sm btn-outline" href="${buildPath(`/admin/categories/${c.id}`)}">ویرایش</a>
-                    <a class="btn btn-sm btn-ghost" href="${buildPath(`/category/${encodeURIComponent(c.slug)}`)}" target="_blank" rel="noopener">مشاهده</a>
-                    <button class="btn btn-sm btn-danger-ghost" type="button" data-delete="${c.id}" data-title="${c.name}">حذف</button>
+                    <a class="btn btn-sm btn-outline" href="${buildPath(`/admin/categories/${c.id}`)}">${t('admin.edit')}</a>
+                    <a class="btn btn-sm btn-ghost" href="${buildPath(`/category/${encodeURIComponent(c.slug)}`)}" target="_blank" rel="noopener">${t('admin.view')}</a>
+                    <button class="btn btn-sm btn-danger-ghost" type="button" data-delete="${c.id}" data-title="${c.name}">${t('admin.delete')}</button>
                   </td>
                 </tr>`,
             )}
@@ -45,9 +48,9 @@ export async function renderCategoryList(root: HTMLElement, ctx: AppContext, _ro
         </table>
       </div>`
     : emptyState(
-        'هنوز دسته‌بندی ندارید',
-        'برای مرتب‌سازی نوشته‌ها چند دسته‌بندی بسازید.',
-        html`<a class="btn btn-primary" href="${buildPath('/admin/categories/new')}">دسته‌بندی جدید</a>`,
+        t('admin.categoriesEmptyTitle'),
+        t('admin.categoriesEmptyHint'),
+        html`<a class="btn btn-primary" href="${buildPath('/admin/categories/new')}">${t('admin.newCategory')}</a>`,
       );
 
   setHtml(
@@ -55,9 +58,9 @@ export async function renderCategoryList(root: HTMLElement, ctx: AppContext, _ro
     adminLayout(
       ctx,
       'categories',
-      'دسته‌بندی‌ها',
+      t('admin.categories'),
       html`<section class="card">${table}</section>`,
-      html`<a class="btn btn-primary" href="${buildPath('/admin/categories/new')}">دسته‌بندی جدید</a>`,
+      html`<a class="btn btn-primary" href="${buildPath('/admin/categories/new')}">${t('admin.newCategory')}</a>`,
     ),
   );
   bindAdminChrome(root, ctx);
@@ -67,21 +70,22 @@ export async function renderCategoryList(root: HTMLElement, ctx: AppContext, _ro
       const id = btn.dataset.delete;
       const title = btn.dataset.title ?? '';
       if (!id || btn.disabled) return;
-      if (!window.confirm(`دسته‌بندی «${title}» حذف شود؟ نوشته‌های این دسته بدون دسته‌بندی می‌شوند.`)) return;
+      if (!window.confirm(t('admin.categoryConfirmDelete', { name: title }))) return;
       btn.disabled = true;
       try {
         await ctx.cms.deleteCategory(id);
-        toast('دسته‌بندی حذف شد');
+        toast(t('admin.categoryDeleted'));
         ctx.rerender();
       } catch (err) {
         btn.disabled = false;
-        toast(err instanceof Error ? err.message : 'خطا در حذف', 'error');
+        toast(err instanceof Error ? err.message : t('admin.deleteFailed'), 'error');
       }
     });
   });
 }
 
 export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, id?: string): Promise<void> {
+  const t = translator(langOf(ctx.settings));
   const category: Category | null = id ? await ctx.cms.getCategory(id) : null;
 
   const body = html`
@@ -89,26 +93,26 @@ export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, i
       <p class="form-error" role="alert"></p>
       <div class="card">
         <div class="field" data-field="name">
-          <label for="name">نام دسته‌بندی</label>
-          <input id="name" name="name" value="${category?.name ?? ''}" maxlength="100" required placeholder="مثلاً: فناوری">
+          <label for="name">${t('admin.categoryName')}</label>
+          <input id="name" name="name" value="${category?.name ?? ''}" maxlength="100" required placeholder="${t('admin.categoryNamePlaceholder')}">
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="slug">
-          <label for="slug">نامک (Slug)</label>
+          <label for="slug">${t('admin.slug')}</label>
           <input id="slug" name="slug" dir="ltr" value="${category?.slug ?? ''}" maxlength="100" placeholder="technology">
-          <span class="field-hint">اگر خالی بماند از نام ساخته می‌شود.</span>
+          <span class="field-hint">${t('admin.slugHintShort')}</span>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="description">
-          <label for="description">توضیحات</label>
-          <textarea id="description" name="description" rows="3" maxlength="500" placeholder="توضیح کوتاه درباره این دسته‌بندی (اختیاری)">${category?.description ?? ''}</textarea>
+          <label for="description">${t('admin.description')}</label>
+          <textarea id="description" name="description" rows="3" maxlength="500" placeholder="${t('admin.categoryDescPlaceholder')}">${category?.description ?? ''}</textarea>
           <span class="field-error"></span>
         </div>
         <div class="editor-actions editor-actions-row">
-          <button class="btn btn-primary" type="submit">${category ? 'ذخیره تغییرات' : 'ایجاد دسته‌بندی'}</button>
-          <a class="btn btn-ghost" href="${buildPath('/admin/categories')}">انصراف</a>
+          <button class="btn btn-primary" type="submit">${category ? t('admin.save') : t('admin.createCategory')}</button>
+          <a class="btn btn-ghost" href="${buildPath('/admin/categories')}">${t('admin.cancel')}</a>
           ${category
-            ? html`<button class="btn btn-danger-ghost push-end" type="button" data-delete="${category.id}" data-title="${category.name}">حذف دسته‌بندی</button>`
+            ? html`<button class="btn btn-danger-ghost push-end" type="button" data-delete="${category.id}" data-title="${category.name}">${t('admin.deleteCategory')}</button>`
             : ''}
         </div>
       </div>
@@ -119,9 +123,9 @@ export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, i
     adminLayout(
       ctx,
       'categories',
-      category ? 'ویرایش دسته‌بندی' : 'دسته‌بندی جدید',
+      category ? t('admin.editCategory') : t('admin.newCategory'),
       body,
-      html`<a class="btn btn-sm btn-ghost" href="${buildPath('/admin/categories')}">بازگشت به لیست</a>`,
+      html`<a class="btn btn-sm btn-ghost" href="${buildPath('/admin/categories')}">${t('admin.backToList')}</a>`,
     ),
   );
   bindAdminChrome(root, ctx);
@@ -141,23 +145,23 @@ export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, i
 
   form.querySelector<HTMLButtonElement>('[data-delete]')?.addEventListener('click', async (event) => {
     if (!category) return;
-    if (!window.confirm(`دسته‌بندی «${category.name}» حذف شود؟ نوشته‌های این دسته بدون دسته می‌شوند.`)) return;
+    if (!window.confirm(t('admin.categoryConfirmDelete', { name: category.name }))) return;
     const btn = event.currentTarget as HTMLButtonElement;
     btn.disabled = true;
     try {
       await ctx.cms.deleteCategory(category.id);
-      toast('دسته‌بندی حذف شد');
+      toast(t('admin.categoryDeleted'));
       ctx.navigate('/admin/categories');
     } catch (err) {
       btn.disabled = false;
-      toast(err instanceof Error ? err.message : 'خطا در حذف', 'error');
+      toast(err instanceof Error ? err.message : t('admin.deleteFailed'), 'error');
     }
   });
 
   bindSubmit(form, async () => {
     const name = fieldValue(form, 'name').trim();
     if (!name) {
-      toast('نام دسته‌بندی را وارد کنید', 'error');
+      toast(t('admin.categoryNameRequired'), 'error');
       nameInput?.focus();
       return;
     }
@@ -169,11 +173,11 @@ export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, i
     };
     if (category) {
       await ctx.cms.updateCategory(category.id, input);
-      toast('تغییرات ذخیره شد');
+      toast(t('admin.saved'));
       ctx.navigate('/admin/categories');
     } else {
       await ctx.cms.createCategory(input);
-      toast('دسته‌بندی ایجاد شد');
+      toast(t('admin.categoryCreated'));
       ctx.navigate('/admin/categories');
     }
   });
@@ -182,53 +186,55 @@ export async function renderCategoryEditor(root: HTMLElement, ctx: AppContext, i
 // ── Media library ───────────────────────────────────────────────────────────
 
 export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promise<void> {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
   const media = await ctx.cms.listMedia({ limit: 100 });
 
   const grid = media.items.length
     ? html`<div class="media-library">
         ${media.items.map((item) => {
-          const statusLabel = item.status === 'ready' ? 'آماده' : item.status === 'failed' ? 'ناموفق' : 'در حال پردازش';
+          const statusLabel = item.status === 'ready' ? t('admin.mediaReady') : item.status === 'failed' ? t('admin.mediaFailed') : t('admin.mediaPending');
           const statusClass = item.status === 'ready' ? 'badge-green' : item.status === 'failed' ? 'badge-amber' : 'badge-soft';
           return html`<article class="media-card card">
             <div class="media-thumb">
               ${item.status === 'ready' && item.url
                 ? html`<img src="${item.url}" alt="${item.alt}" loading="lazy">`
-                : html`<span class="muted">بدون پیش‌نمایش</span>`}
+                : html`<span class="muted">${t('admin.noPreview')}</span>`}
             </div>
             <div class="media-info">
               <strong class="media-name" title="${item.filename}">${item.filename}</strong>
               <span class="muted media-meta">
-                ${item.width && item.height ? `${item.width}×${item.height}` : '—'} · ${formatBytes(item.size_bytes)} · ${formatDate(item.created_at)}
+                ${item.width && item.height ? `${formatNumber(item.width, lang)}×${formatNumber(item.height, lang)}` : '—'} · ${formatBytes(item.size_bytes, lang, t)} · ${formatDate(item.created_at, false, lang)}
               </span>
               <span class="badge ${statusClass}">${statusLabel}</span>
               ${item.error ? html`<span class="media-error">${item.error}</span>` : ''}
               <div class="media-actions">
-                <button class="btn btn-sm btn-outline" type="button" data-copy-url="${item.url}"${item.url ? '' : raw(' disabled')}>کپی نشانی</button>
-                <button class="btn btn-sm btn-danger-ghost" type="button" data-delete-media="${item.id}" data-title="${item.filename}">حذف</button>
+                <button class="btn btn-sm btn-outline" type="button" data-copy-url="${item.url}"${item.url ? '' : raw(' disabled')}>${t('admin.copyUrl')}</button>
+                <button class="btn btn-sm btn-danger-ghost" type="button" data-delete-media="${item.id}" data-title="${item.filename}">${t('admin.delete')}</button>
               </div>
             </div>
           </article>`;
         })}
       </div>`
-    : emptyState('هنوز تصویری بارگذاری نشده', 'اولین تصویر خود را بارگذاری کنید؛ خروجی به WebP بهینه تبدیل می‌شود.');
+    : emptyState(t('admin.mediaEmptyTitle'), t('admin.mediaEmptyHint'));
 
   const body = html`
     <form id="media-upload-form" class="card media-upload-bar">
       <div class="field" data-field="file">
-        <label for="media-file">بارگذاری تصویر جدید</label>
+        <label for="media-file">${t('admin.uploadNewImage')}</label>
         <input id="media-file" name="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" required>
-        <span class="field-hint" id="media-upload-status" role="status">حداکثر ۵ مگابایت؛ خروجی به WebP بهینه تبدیل می‌شود.</span>
+        <span class="field-hint" id="media-upload-status" role="status">${t('admin.uploadHint')}</span>
       </div>
-      <button class="btn btn-primary" type="submit">بارگذاری</button>
+      <button class="btn btn-primary" type="submit">${t('admin.upload')}</button>
     </form>
     <section class="card">
       <div class="card-head">
-        <h2>تصاویر (${media.total.toLocaleString('fa-IR')})</h2>
+        <h2>${t('admin.images', { count: formatNumber(media.total, lang) })}</h2>
       </div>
       ${grid}
     </section>`;
 
-  setHtml(root, adminLayout(ctx, 'media', 'کتابخانه رسانه', body));
+  setHtml(root, adminLayout(ctx, 'media', t('admin.mediaLibrary'), body));
   bindAdminChrome(root, ctx);
 
   root.querySelectorAll<HTMLButtonElement>('[data-copy-url]').forEach((btn) => {
@@ -237,9 +243,9 @@ export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promi
       if (!url) return;
       try {
         await copyText(url);
-        toast('نشانی تصویر کپی شد');
+        toast(t('admin.urlCopied'));
       } catch {
-        toast('کپی نشانی ناموفق بود', 'error');
+        toast(t('common.copyFailed'), 'error');
       }
     });
   });
@@ -249,15 +255,15 @@ export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promi
       const id = btn.dataset.deleteMedia;
       const title = btn.dataset.title ?? '';
       if (!id || btn.disabled) return;
-      if (!window.confirm(`تصویر «${title}» حذف شود؟ نوشته‌هایی که از آن استفاده می‌کنند ممکن است تصویرشان نمایش داده نشود.`)) return;
+      if (!window.confirm(t('admin.deleteImageConfirm', { name: title }))) return;
       btn.disabled = true;
       try {
         await ctx.cms.deleteMedia(id);
-        toast('تصویر حذف شد');
+        toast(t('admin.imageDeleted'));
         ctx.rerender();
       } catch (err) {
         btn.disabled = false;
-        toast(err instanceof Error ? err.message : 'خطا در حذف', 'error');
+        toast(err instanceof Error ? err.message : t('admin.deleteFailed'), 'error');
       }
     });
   });
@@ -270,21 +276,21 @@ export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promi
     const button = uploadForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     const file = input?.files?.[0];
     if (!file) {
-      toast('یک تصویر انتخاب کنید', 'error');
+      toast(t('admin.imageRequired'), 'error');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast('حجم تصویر نباید بیشتر از ۵ مگابایت باشد', 'error');
+      toast(t('admin.imageTooLarge'), 'error');
       return;
     }
     if (button) button.disabled = true;
-    if (status) status.textContent = 'در حال بارگذاری و بهینه‌سازی تصویر…';
+    if (status) status.textContent = t('admin.uploading');
     try {
       await ctx.cms.uploadMedia(file);
-      toast('تصویر بارگذاری شد');
+      toast(t('admin.imageUploaded'));
       ctx.rerender();
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'بارگذاری تصویر ناموفق بود';
+      const message = err instanceof Error ? err.message : t('admin.imageUploadFailed');
       if (status) status.textContent = message;
       toast(message, 'error');
       if (button) button.disabled = false;
@@ -297,80 +303,91 @@ export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promi
 export async function renderSettings(root: HTMLElement, ctx: AppContext): Promise<void> {
   const settings = await ctx.cms.getSettings();
   ctx.setSettings(settings);
+  const lang = langOf(settings);
+  const t = translator(lang);
   const user = ctx.session?.user;
 
   const body: SafeHtml = html`
     <form id="settings-form" class="editor-narrow" novalidate>
       <p class="form-error" role="alert"></p>
       <div class="card">
-        <h2>اطلاعات سایت</h2>
+        <h2>${t('admin.identity')}</h2>
+        <div class="field" data-field="language">
+          <label for="language">${t('admin.language')}</label>
+          <select id="language" name="language">
+            <option value="en"${settings.language !== 'fa' ? raw(' selected') : ''}>${t('admin.langEn')}</option>
+            <option value="fa"${settings.language === 'fa' ? raw(' selected') : ''}>${t('admin.langFa')}</option>
+          </select>
+          <span class="field-hint">${t('admin.languageHint')}</span>
+          <span class="field-error"></span>
+        </div>
         <div class="field" data-field="site_title">
-          <label for="site_title">نام سایت</label>
+          <label for="site_title">${t('admin.siteTitle')}</label>
           <input id="site_title" name="site_title" value="${settings.site_title}" maxlength="150" required>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="tagline">
-          <label for="tagline">شعار سایت</label>
-          <input id="tagline" name="tagline" value="${settings.tagline}" maxlength="300" placeholder="یک جمله کوتاه درباره سایت">
+          <label for="tagline">${t('admin.tagline')}</label>
+          <input id="tagline" name="tagline" value="${settings.tagline}" maxlength="300" placeholder="${t('admin.taglinePlaceholder')}">
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="description">
-          <label for="description">توضیحات</label>
-          <textarea id="description" name="description" rows="3" maxlength="2000" placeholder="معرفی کوتاه سایت که در صفحه اصلی و توضیحات سئو نمایش داده می‌شود">${settings.description}</textarea>
+          <label for="description">${t('admin.siteDescription')}</label>
+          <textarea id="description" name="description" rows="3" maxlength="2000" placeholder="${t('admin.siteDescriptionPlaceholder')}">${settings.description}</textarea>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="footer_text">
-          <label for="footer_text">متن پابرگ (Footer)</label>
-          <input id="footer_text" name="footer_text" value="${settings.footer_text}" maxlength="500" placeholder="مثلاً: © ۱۴۰۵ همه حقوق محفوظ است.">
+          <label for="footer_text">${t('admin.footerText')}</label>
+          <input id="footer_text" name="footer_text" value="${settings.footer_text}" maxlength="500" placeholder="${t('admin.footerPlaceholder')}">
           <span class="field-error"></span>
         </div>
       </div>
       <div class="card">
-        <h2>سئو و موتورهای جستجو</h2>
+        <h2>${t('admin.seoSection')}</h2>
         <div class="field" data-field="site_url">
-          <label for="site_url">نشانی کامل سایت</label>
+          <label for="site_url">${t('admin.siteUrl')}</label>
           <input id="site_url" name="site_url" dir="ltr" value="${settings.site_url}" maxlength="500" placeholder="https://ifekri.github.io/githubCMS">
-          <span class="field-hint">بدون اسلش انتهایی؛ مبنای canonical، نقشه سایت (sitemap.xml)، RSS و داده‌های ساختاریافته است.</span>
+          <span class="field-hint">${t('admin.siteUrlHint')}</span>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="og_image">
-          <label for="og_image">تصویر پیش‌فرض اشتراک‌گذاری (Open Graph)</label>
+          <label for="og_image">${t('admin.ogImage')}</label>
           <input id="og_image" name="og_image" dir="ltr" value="${settings.og_image}" maxlength="2000" placeholder="https://example.com/cover.jpg">
-          <span class="field-hint">برای شبکه‌های اجتماعی؛ اندازه پیشنهادی ۱۲۰۰×۶۳۰ پیکسل.</span>
+          <span class="field-hint">${t('admin.ogImageHint')}</span>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="keywords">
-          <label for="keywords">کلیدواژه‌ها</label>
-          <input id="keywords" name="keywords" value="${settings.keywords}" maxlength="500" placeholder="فناوری، برنامه‌نویسی، طراحی وب">
-          <span class="field-hint">با ویرگول جدا کنید؛ برچسب‌های هر نوشته به‌طور خودکار اضافه می‌شوند.</span>
+          <label for="keywords">${t('admin.keywords')}</label>
+          <input id="keywords" name="keywords" value="${settings.keywords}" maxlength="500" placeholder="${t('admin.keywordsPlaceholder')}">
+          <span class="field-hint">${t('admin.keywordsHint')}</span>
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="google_verification">
-          <label for="google_verification">کد تأیید Google Search Console</label>
-          <input id="google_verification" name="google_verification" dir="ltr" value="${settings.google_verification}" maxlength="200" placeholder="content مقدار google-site-verification">
+          <label for="google_verification">${t('admin.googleVerification')}</label>
+          <input id="google_verification" name="google_verification" dir="ltr" value="${settings.google_verification}" maxlength="200" placeholder="${t('admin.googleVerificationPlaceholder')}">
           <span class="field-error"></span>
         </div>
         <div class="field" data-field="bing_verification">
-          <label for="bing_verification">کد تأیید Bing Webmaster Tools</label>
-          <input id="bing_verification" name="bing_verification" dir="ltr" value="${settings.bing_verification}" maxlength="200" placeholder="content مقدار msvalidate.01">
+          <label for="bing_verification">${t('admin.bingVerification')}</label>
+          <input id="bing_verification" name="bing_verification" dir="ltr" value="${settings.bing_verification}" maxlength="200" placeholder="${t('admin.bingVerificationPlaceholder')}">
           <span class="field-error"></span>
         </div>
         <div class="editor-actions">
-          <button class="btn btn-primary" type="submit">ذخیره تنظیمات</button>
+          <button class="btn btn-primary" type="submit">${t('admin.saveSettings')}</button>
         </div>
       </div>
     </form>
     <div class="card settings-info">
-      <h2>اطلاعات اتصال</h2>
+      <h2>${t('admin.connectionInfo')}</h2>
       <dl class="info-list">
-        <div><dt>سرور API</dt><dd dir="ltr">${ctx.cms.api.baseUrl}</dd></div>
-        <div><dt>حساب کاربری</dt><dd>${user?.name || '—'} <span class="muted" dir="ltr">(${user?.email ?? '—'})</span></dd></div>
-        <div><dt>نقش</dt><dd>${user?.role === 'admin' ? 'مدیر' : 'نویسنده'}</dd></div>
+        <div><dt>${t('admin.apiServer')}</dt><dd dir="ltr">${ctx.cms.api.baseUrl}</dd></div>
+        <div><dt>${t('admin.account')}</dt><dd>${user?.name || '—'} <span class="muted" dir="ltr">(${user?.email ?? '—'})</span></dd></div>
+        <div><dt>${t('admin.role')}</dt><dd>${user?.role === 'admin' ? t('admin.roleAdmin') : t('admin.roleEditor')}</dd></div>
       </dl>
-      <p class="field-hint">آدرس سرور API از فایل <code dir="ltr">public/token.json</code> خوانده می‌شود و بدون نیاز به ساخت دوباره قابل تغییر است. اطلاعات محرمانه پایگاه‌داده فقط روی سرور API نگهداری می‌شود.</p>
+      <p class="field-hint">${t('admin.connectionHint')}</p>
     </div>`;
 
-  setHtml(root, adminLayout(ctx, 'settings', 'تنظیمات', body));
+  setHtml(root, adminLayout(ctx, 'settings', t('admin.settings'), body));
   bindAdminChrome(root, ctx);
 
   const form = root.querySelector<HTMLFormElement>('#settings-form');
@@ -378,10 +395,11 @@ export async function renderSettings(root: HTMLElement, ctx: AppContext): Promis
   bindSubmit(form, async () => {
     const site_title = fieldValue(form, 'site_title').trim();
     if (!site_title) {
-      toast('نام سایت را وارد کنید', 'error');
+      toast(t('admin.siteTitleRequired'), 'error');
       return;
     }
     const saved = await ctx.cms.saveSettings({
+      language: fieldValue(form, 'language') === 'fa' ? 'fa' : 'en',
       site_title,
       tagline: fieldValue(form, 'tagline').trim(),
       description: fieldValue(form, 'description').trim(),
@@ -393,7 +411,7 @@ export async function renderSettings(root: HTMLElement, ctx: AppContext): Promis
       bing_verification: fieldValue(form, 'bing_verification').trim(),
     });
     ctx.setSettings(saved);
-    toast('تنظیمات ذخیره شد');
+    toast(translator(langOf(saved))('admin.settingsSaved'));
     ctx.rerender();
   });
 }

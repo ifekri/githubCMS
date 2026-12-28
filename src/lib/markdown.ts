@@ -37,9 +37,19 @@ function inline(text: string): string {
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   s = s.replace(/(^|[^\w\u0600-\u06FF])_([^_\n]+)_/g, '$1<em>$2</em>');
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
   s = s.replace(/\u0001(\d+)\u0001/g, (_, n: string) => `<code>${codes[Number(n)]}</code>`);
   return s;
 }
+
+function splitTableRow(line: string): string[] {
+  let row = line.trim();
+  if (row.startsWith('|')) row = row.slice(1);
+  if (row.endsWith('|')) row = row.slice(0, -1);
+  return row.split('|').map((cell) => cell.trim());
+}
+
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
 
 function plainHeading(raw: string): string {
   return raw
@@ -58,7 +68,7 @@ function headingId(text: string, used: Set<string>): string {
   return id;
 }
 
-const BLOCK_START = /^(```|#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|-{3,}\s*$|\*{3,}\s*$)/;
+const BLOCK_START = /^(```|#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|-{3,}\s*$|\*{3,}\s*$|\|)/;
 
 function render(markdown: string, opts: RenderOptions): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
@@ -100,6 +110,31 @@ function render(markdown: string, opts: RenderOptions): string {
         out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
       }
       i++;
+      continue;
+    }
+
+    // GFM pipe tables: header row, separator row, then body rows.
+    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+      const header = splitTableRow(line);
+      const aligns = splitTableRow(lines[i + 1]).map((spec) => {
+        const left = spec.startsWith(':');
+        const right = spec.endsWith(':');
+        if (left && right) return 'center';
+        if (right) return 'end';
+        return '';
+      });
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        rows.push(splitTableRow(lines[i]));
+        i++;
+      }
+      const style = (idx: number): string => (aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '');
+      const head = header.map((cell, idx) => `<th${style(idx)}>${inline(cell)}</th>`).join('');
+      const body = rows
+        .map((row) => `<tr>${header.map((_, idx) => `<td${style(idx)}>${inline(row[idx] ?? '')}</td>`).join('')}</tr>`)
+        .join('');
+      out.push(`<div class="table-scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`);
       continue;
     }
 

@@ -104,11 +104,18 @@ describe('SEO head rendering', () => {
     expect(head).toContain('rel="canonical" href="https://example.com/blog/post/x"');
     expect(head).toContain('property="og:image" content="https://example.com/blog/cover.jpg"');
     expect(head).toContain('content="summary_large_image"');
+    expect(head).toContain('property="og:locale" content="en_US"');
     expect(head).toContain('rel="alternate" type="application/rss+xml"');
     expect(head).toContain('https://example.com/blog/rss.xml');
     expect(head).toContain('\\u003cscript>');
     expect(head).not.toContain('<script>');
     expect(head).toContain('name="keywords" content="وب, فناوری"');
+  });
+
+  it('uses Persian locale metadata when the site language is Persian', () => {
+    const faSettings = { ...settings, language: 'fa' as const };
+    const head = renderSeoHead({ title: 'نوشته', path: '/post/x' }, faSettings, 'https://example.com/blog');
+    expect(head).toContain('property="og:locale" content="fa_IR"');
   });
 
   it('marks noindex pages without canonical or RSS', () => {

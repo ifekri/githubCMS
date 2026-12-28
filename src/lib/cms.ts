@@ -1,4 +1,5 @@
 import { ApiClient, ApiError, type QueryParams } from './api.ts';
+import { translate } from './i18n.ts';
 import { slugify } from './slug.ts';
 import type {
   Category,
@@ -148,7 +149,7 @@ export class Cms {
   /** Uploads an image, then waits for the storage trigger + `media` function to optimize it. */
   async uploadMedia(file: File): Promise<MediaItem> {
     if (!file.type.startsWith('image/')) {
-      throw new ApiError(422, 'فقط فایل تصویری مجاز است', 'unsupported_media_type');
+      throw new ApiError(422, translate(this.api.lang, 'error.imageOnly'), 'unsupported_media_type');
     }
     const created = await this.api.upload<MediaItem>('/media', file, {
       'Content-Type': file.type,
@@ -161,10 +162,10 @@ export class Cms {
       item = await this.api.get<MediaItem>(`/media/${encodeURIComponent(item.id)}`);
     }
     if (item.status === 'failed') {
-      throw new ApiError(422, item.error || 'پردازش تصویر ناموفق بود', 'media_failed');
+      throw new ApiError(422, item.error || translate(this.api.lang, 'error.mediaFailed'), 'media_failed');
     }
     if (item.status !== 'ready') {
-      throw new ApiError(504, 'پردازش تصویر بیش از حد طول کشید؛ دوباره تلاش کنید.', 'media_timeout');
+      throw new ApiError(504, translate(this.api.lang, 'error.mediaTimeout'), 'media_timeout');
     }
     return item;
   }

@@ -19,8 +19,9 @@ export interface AppContext {
 
 export const DEFAULT_SETTINGS: Settings = {
   id: 1,
-  site_title: 'سایت من',
-  tagline: 'مدیریت محتوا با گیت‌هاب پیجز و پایگاه‌داده ابری',
+  language: 'en',
+  site_title: 'My Site',
+  tagline: 'Thoughts, stories and ideas',
   description: '',
   footer_text: '',
   site_url: '',
