@@ -29,5 +29,8 @@ export const DEFAULT_SETTINGS: Settings = {
   keywords: '',
   google_verification: '',
   bing_verification: '',
+  private_mode: false,
+  allowed_ips: '',
+  allow_search_engines: true,
   updated_at: '',
 };

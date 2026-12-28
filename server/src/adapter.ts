@@ -14,6 +14,10 @@ export function toNodeHandler(handler: WebHandler): (req: IncomingMessage, res: 
           if (Array.isArray(value)) for (const item of value) headers.append(key, item);
           else headers.set(key, value);
         }
+        // Local development has no proxy header; mirror the peer address for the access gate.
+        if (!headers.has('x-forwarded-for') && req.socket.remoteAddress) {
+          headers.set('x-forwarded-for', req.socket.remoteAddress);
+        }
         const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
         const request = new Request(new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`), {
           method: req.method ?? 'GET',

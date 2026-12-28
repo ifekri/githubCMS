@@ -2162,6 +2162,22 @@ html[lang^='fa'] .field .input-lg {
   width: min(760px, 100%);
 }
 
+.ip-helper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.86rem;
+}
+
+.ip-helper code {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2, transparent);
+}
+
 .info-list {
   display: grid;
   gap: 10px;

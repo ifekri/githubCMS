@@ -973,6 +973,28 @@ export async function buildOrderView(ctx: AppContext, token: string): Promise<Si
   };
 }
 
+export function buildLockedView(ctx: AppContext, clientIp = ''): SiteView {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
+  const content = html`<div class="empty-state not-found">
+    <h1 class="not-found-title">${t('site.lockedTitle')}</h1>
+    <p class="muted">${t('site.lockedText')}</p>
+    ${clientIp ? html`<p class="muted" dir="ltr">${t('site.lockedIp', { ip: clientIp })}</p>` : ''}
+    <button class="btn btn-primary" type="button" data-access-retry>${t('site.lockedRetry')}</button>
+  </div>`;
+  return {
+    html: siteLayout(ctx, [], content),
+    seo: { title: `${t('site.lockedTitle')} | ${ctx.settings.site_title}`, noindex: true },
+  };
+}
+
+export function renderLocked(root: HTMLElement, ctx: AppContext, clientIp = ''): void {
+  const view = buildLockedView(ctx, clientIp);
+  setHtml(root, view.html);
+  ctx.setSeo(view.seo);
+  root.querySelector('[data-access-retry]')?.addEventListener('click', () => window.location.reload());
+}
+
 export async function buildNotFoundView(
   ctx: AppContext,
   message?: string,

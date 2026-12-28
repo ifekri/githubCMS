@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS settings (
   keywords text NOT NULL DEFAULT '',
   google_verification text NOT NULL DEFAULT '',
   bing_verification text NOT NULL DEFAULT '',
+  private_mode boolean NOT NULL DEFAULT false,
+  allowed_ips text NOT NULL DEFAULT '',
+  allow_search_engines boolean NOT NULL DEFAULT true,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
@@ -91,6 +94,9 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS og_image text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS keywords text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS google_verification text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS bing_verification text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS private_mode boolean NOT NULL DEFAULT false;
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS allowed_ips text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS allow_search_engines boolean NOT NULL DEFAULT true;
 
 CREATE TABLE IF NOT EXISTS products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -54,6 +54,8 @@ const M = {
   invalidEmail: ['Enter a valid email address', 'ایمیل معتبر وارد کنید'],
   productNotFound: ['Product not found', 'محصول یافت نشد'],
   productUnavailable: ['This product is not available for purchase', 'این محصول برای خرید در دسترس نیست'],
+  accessDenied: ['This site is not available for your request', 'این سایت برای درخواست شما در دسترس نیست'],
+  invalidAllowedIps: ['Invalid IP or CIDR in the allow list: {value}', 'آی‌پی یا محدوده نامعتبر در فهرست مجاز: {value}'],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type ServerMessageKey = keyof typeof M;

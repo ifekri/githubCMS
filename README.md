@@ -73,6 +73,7 @@
 - داده‌های ساختاریافته JSON-LD: `WebSite` + `SearchAction`، `BlogPosting`، `WebPage`، `CollectionPage`، `BreadcrumbList` و `ItemList`
 - `sitemap.xml` خودکار، `rss.xml`، `robots.txt` (مسدودسازی `/admin` و نتایج جستجو) و `noindex` برای پنل مدیریت، جستجو و ۴۰۴
 - تنظیمات سئو در پنل: نشانی سایت، تصویر Open Graph، کلیدواژه‌ها و کد تأیید Google Search Console / Bing Webmaster Tools
+- **حالت خصوصی و کنترل دسترسی:** قطع/وصل دسترسی عمومی فقط برای فهرست آی‌پی‌های مجاز (IPv4/IPv6/CIDR) و کلید جداگانه «در دسترس بودن برای ربات موتورهای جستجو». در حالت قفل، API برای درخواست‌های غیرمجاز `403 access_denied` و هدر `X-Robots-Tag: noindex, nofollow, noarchive` برمی‌گرداند؛ خروجی Build نیز فقط پوسته `noindex` و `robots.txt` با `Disallow: /` است (بدون محتوای پیش‌رندر، sitemap یا RSS). تغییرات API فوری اعمال می‌شود و robots/sitemap/صفحات استاتیک پس از Build بعدی به‌روزرسانی می‌شوند.
 
 **پنل مدیریت (`/admin`)**
 - داشبورد با آمار و آخرین نوشته‌ها
@@ -167,10 +168,11 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 | متد و مسیر | دسترسی | توضیح |
 | --- | --- | --- |
 | `GET /health` | عمومی | بررسی سلامت و گرم‌بودن تابع |
+| `GET /access` | عمومی | وضعیت دسترسی درخواست جاری `{ allowed, private_mode, allow_search_engines, client_ip }` |
 | `POST /auth/login` | عمومی | ورود؛ خروجی `{ token, user }` |
 | `GET /auth/me` | کاربر | اطلاعات کاربر جاری |
 | `POST /auth/logout` | عمومی | بدون حالت (توکن سمت کلاینت پاک می‌شود) |
-| `GET /settings` / `PUT /settings` | عمومی / کاربر | خواندن / ویرایش تنظیمات سایت |
+| `GET /settings` / `PUT /settings` | عمومی / کاربر | خواندن (بدون `allowed_ips` برای ناشناس) / ویرایش تنظیمات سایت شامل `private_mode`، `allowed_ips` و `allow_search_engines` |
 | `GET /collections/:name` | عمومی* | فهرست با `status`, `slug`, `category_id`, `tag` (برچسب دقیق برای نوشته‌ها), `q`, `sort`, `order`, `limit` (۱..۱۰۰), `offset` |
 | `GET /collections/:name/:id` | عمومی* | یک رکورد |
 | `POST /collections/:name` | کاربر | ایجاد |

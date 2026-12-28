@@ -554,4 +554,66 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     await admin.deleteProduct(draft.id);
     expect((await fetch(`${baseUrl}/orders/${token}/download`)).status).toBe(200);
   });
+
+  it('enforces private mode IP allow list and search engine access settings', async () => {
+    const raw = (path: string, headers: Record<string, string> = {}) => fetch(`${baseUrl}${path}`, { headers });
+    const saved = await admin.saveSettings({
+      private_mode: true,
+      allowed_ips: '203.0.113.10\n198.51.100.0/24',
+      allow_search_engines: false,
+    });
+    expect(saved.private_mode).toBe(true);
+    expect(saved.allowed_ips).toBe('203.0.113.10\n198.51.100.0/24');
+    expect(saved.allow_search_engines).toBe(false);
+    try {
+      const access = async (ip: string, ua = 'Mozilla/5.0') => {
+        const res = await raw('/access', { 'x-forwarded-for': ip, 'user-agent': ua });
+        expect(res.status).toBe(200);
+        return res.json();
+      };
+      expect(await access('203.0.113.10')).toMatchObject({
+        allowed: true,
+        private_mode: true,
+        allow_search_engines: false,
+        client_ip: '203.0.113.10',
+      });
+      expect(await access('198.51.100.42')).toMatchObject({ allowed: true, client_ip: '198.51.100.42' });
+      // Spoofed leading X-Forwarded-For entries must not bypass the allow list.
+      expect(await access('203.0.113.10, 192.0.2.5')).toMatchObject({ allowed: false, client_ip: '192.0.2.5' });
+
+      const blocked = await raw('/collections/posts', { 'x-forwarded-for': '192.0.2.5' });
+      expect(blocked.status).toBe(403);
+      expect((await blocked.json()).code).toBe('access_denied');
+      expect(blocked.headers.get('x-robots-tag')).toContain('noindex');
+
+      const allowedRes = await raw('/collections/posts', { 'x-forwarded-for': '203.0.113.10' });
+      expect(allowedRes.status).toBe(200);
+      expect(allowedRes.headers.get('x-robots-tag')).toContain('noindex');
+
+      const bot = await raw('/collections/posts', {
+        'x-forwarded-for': '203.0.113.10',
+        'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      });
+      expect(bot.status).toBe(403);
+
+      // Admin token bypasses private mode (sign-in stays possible from any IP).
+      const login = await anon().login(ADMIN.email, ADMIN.password);
+      const adminHeaders = { 'x-forwarded-for': '192.0.2.5', authorization: `Bearer ${login.token}` };
+      expect((await raw('/collections/posts', adminHeaders)).status).toBe(200);
+      expect(await (await raw('/access', adminHeaders)).json()).toMatchObject({ allowed: true, client_ip: '192.0.2.5' });
+      expect((await raw('/settings', adminHeaders).then((r) => r.json())).allowed_ips).toBe('203.0.113.10\n198.51.100.0/24');
+
+      // Public settings stay available for the lock screen but hide the allow list.
+      const publicSettings = await raw('/settings', { 'x-forwarded-for': '192.0.2.5' }).then((r) => r.json());
+      expect(publicSettings.private_mode).toBe(true);
+      expect(publicSettings.allowed_ips).toBe('');
+
+      await expect(admin.saveSettings({ allowed_ips: '203.0.113.10\nnot-an-ip' })).rejects.toMatchObject({
+        status: 422,
+        fields: { allowed_ips: expect.any(String) },
+      });
+    } finally {
+      await admin.saveSettings({ private_mode: false, allowed_ips: '', allow_search_engines: true });
+    }
+  });
 });

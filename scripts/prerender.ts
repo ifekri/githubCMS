@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SETTINGS, type AppContext } from '../src/context.ts';
@@ -198,6 +198,22 @@ async function main(): Promise<void> {
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, renderDocument(template, head, view.html.value, locale), 'utf8');
   };
+
+  // Private/search-locked mode: emit an empty noindex shell and disallow-all robots.txt so no
+  // prerendered content, sitemap or RSS feed can be crawled or indexed during migration.
+  if (settings.private_mode || settings.allow_search_engines === false) {
+    const lockedHead = renderSeoHead({ title: settings.site_title, noindex: true }, settings, siteUrl);
+    await writeFile(path.join(distDir, 'index.html'), renderDocument(template, lockedHead, '', locale), 'utf8');
+    await writeFile(path.join(distDir, '404.html'), renderDocument(template, lockedHead, '', locale), 'utf8');
+    await mkdir(path.join(distDir, 'admin'), { recursive: true });
+    const adminHead = renderSeoHead({ title: `${t('admin.panel')} | ${settings.site_title}`, noindex: true }, settings, siteUrl);
+    await writeFile(path.join(distDir, 'admin', 'index.html'), renderDocument(template, adminHead, '', locale), 'utf8');
+    await writeFile(path.join(distDir, 'robots.txt'), 'User-agent: *\nDisallow: /\n', 'utf8');
+    await rm(path.join(distDir, 'sitemap.xml'), { force: true });
+    await rm(path.join(distDir, 'rss.xml'), { force: true });
+    console.log('[prerender] site is locked (private mode / search engines disabled); wrote noindex shell only');
+    return;
+  }
 
   const sitemapEntries: Array<{ path: string; lastmod?: string }> = [{ path: '/' }];
 

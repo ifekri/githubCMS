@@ -74,7 +74,17 @@ export interface Settings {
   keywords: string;
   google_verification: string;
   bing_verification: string;
+  private_mode: boolean;
+  allowed_ips: string;
+  allow_search_engines: boolean;
   updated_at: string;
+}
+
+export interface AccessInfo {
+  allowed: boolean;
+  private_mode: boolean;
+  allow_search_engines: boolean;
+  client_ip: string;
 }
 
 export interface ListResponse<T> {

@@ -52,7 +52,8 @@ export function renderSeoHead(meta: SeoMeta, settings: Settings, siteUrl: string
   const origin = (siteUrl ?? '').replace(/\/+$/, '');
   const locale = localeOf(langOf(settings));
   const description = (meta.description ?? settings.description ?? '').trim();
-  const canonical = !meta.noindex && meta.path ? absoluteUrl(meta.path, origin) : '';
+  const noindex = Boolean(meta.noindex) || Boolean(settings.private_mode) || settings.allow_search_engines === false;
+  const canonical = !noindex && meta.path ? absoluteUrl(meta.path, origin) : '';
   const imageRaw = meta.image?.trim() || settings.og_image?.trim() || '';
   const image = imageRaw ? absoluteUrl(imageRaw, origin) : '';
   const keywords = [
@@ -63,7 +64,7 @@ export function renderSeoHead(meta: SeoMeta, settings: Settings, siteUrl: string
   tags.push(`<title data-seo>${escapeHtml(meta.title)}</title>`);
   if (description) tags.push(metaTag('name', 'description', description));
   tags.push(
-    `<meta data-seo name="robots" content="${meta.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}">`,
+    `<meta data-seo name="robots" content="${noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}">`,
   );
   if (canonical) tags.push(`<link data-seo rel="canonical" href="${escapeHtml(canonical)}">`);
   if (keywords.length) tags.push(metaTag('name', 'keywords', keywords.join(', ')));
@@ -94,7 +95,7 @@ export function renderSeoHead(meta: SeoMeta, settings: Settings, siteUrl: string
   if (settings.bing_verification?.trim()) {
     tags.push(metaTag('name', 'msvalidate.01', settings.bing_verification.trim()));
   }
-  if (origin && !meta.noindex) {
+  if (origin && !noindex) {
     tags.push(
       `<link data-seo rel="alternate" type="application/rss+xml" title="${escapeHtml(settings.site_title)}" href="${escapeHtml(absoluteUrl('/rss.xml', origin))}">`,
     );

@@ -1,5 +1,6 @@
 import './styles.css';
 import { DEFAULT_SETTINGS, type AppContext } from './context.ts';
+import type { AccessInfo, Settings } from './types.ts';
 import { ApiClient, ApiError } from './lib/api.ts';
 import { clearSession, loadSession, saveSession } from './lib/auth.ts';
 import { Cms } from './lib/cms.ts';
@@ -8,7 +9,6 @@ import { html, setHtml } from './lib/html.ts';
 import { applyDocumentLang, domLang, langOf, translator } from './lib/i18n.ts';
 import { browserUrl, buildPath, loginRedirectTarget, parseHash, parsePath } from './lib/router.ts';
 import { applySeo } from './lib/seo.ts';
-import type { Settings } from './types.ts';
 import { adminLayout, bindAdminChrome, renderDashboard } from './views/admin.ts';
 import { renderCategoryEditor, renderCategoryList, renderMediaList, renderSettings } from './views/admin-misc.ts';
 import { renderPageEditor, renderPageList, renderPostEditor, renderPostList } from './views/admin-posts.ts';
@@ -27,6 +27,7 @@ import {
   renderOrder,
   renderPost,
   renderProduct,
+  renderLocked,
   renderStaticPage,
   renderStore,
   renderTag,
@@ -133,6 +134,19 @@ async function boot(): Promise<void> {
     if (err instanceof ApiError && err.status === 0) throw err;
   }
 
+  let access: AccessInfo;
+  try {
+    access = await cms.getAccess();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0) throw err;
+    access = {
+      allowed: !settings.private_mode && settings.allow_search_engines !== false,
+      private_mode: Boolean(settings.private_mode),
+      allow_search_engines: settings.allow_search_engines !== false,
+      client_ip: '',
+    };
+  }
+
   applyDocumentLang(langOf(settings));
   api.setLang(langOf(settings));
   const ctx: AppContext = {
@@ -210,6 +224,18 @@ async function boot(): Promise<void> {
         return;
       }
 
+      if (!access.allowed) {
+        // The token may have been obtained after boot (e.g. signing in from a not-yet-allowed IP).
+        try {
+          access = await cms.getAccess();
+        } catch {
+          // keep the previous gate decision
+        }
+      }
+      if (!access.allowed) {
+        renderLocked(root, ctx, access.client_ip);
+        return;
+      }
       if (seg.length === 0) return await renderHome(root, ctx, route);
       if (seg[0] === 'post' && seg.length === 2) return await renderPost(root, ctx, route);
       if (seg[0] === 'page' && seg.length === 2) return await renderStaticPage(root, ctx, route);

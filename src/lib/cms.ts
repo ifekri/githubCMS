@@ -2,6 +2,7 @@ import { ApiClient, ApiError, type QueryParams } from './api.ts';
 import { translate } from './i18n.ts';
 import { slugify } from './slug.ts';
 import type {
+  AccessInfo,
   Category,
   CategoryInput,
   CollectionName,
@@ -59,6 +60,10 @@ export class Cms {
   // ── settings ────────────────────────────────────────────────────────────
   getSettings(): Promise<Settings> {
     return this.api.get('/settings');
+  }
+
+  getAccess(): Promise<AccessInfo> {
+    return this.api.get('/access');
   }
 
   saveSettings(patch: Partial<Omit<Settings, 'id' | 'updated_at'>>): Promise<Settings> {

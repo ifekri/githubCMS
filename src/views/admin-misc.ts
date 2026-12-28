@@ -301,7 +301,7 @@ export async function renderMediaList(root: HTMLElement, ctx: AppContext): Promi
 // ── Settings ────────────────────────────────────────────────────────────────
 
 export async function renderSettings(root: HTMLElement, ctx: AppContext): Promise<void> {
-  const settings = await ctx.cms.getSettings();
+  const [settings, access] = await Promise.all([ctx.cms.getSettings(), ctx.cms.getAccess()]);
   ctx.setSettings(settings);
   const lang = langOf(settings);
   const t = translator(lang);
@@ -341,6 +341,35 @@ export async function renderSettings(root: HTMLElement, ctx: AppContext): Promis
           <input id="footer_text" name="footer_text" value="${settings.footer_text}" maxlength="500" placeholder="${t('admin.footerPlaceholder')}">
           <span class="field-error"></span>
         </div>
+      </div>
+      <div class="card">
+        <h2>${t('admin.accessSection')}</h2>
+        <div class="field" data-field="private_mode">
+          <label class="checkbox-label">
+            <input id="private_mode" name="private_mode" type="checkbox"${settings.private_mode ? raw(' checked') : ''}>
+            <span>${t('admin.privateMode')}</span>
+          </label>
+          <span class="field-hint">${t('admin.privateModeHint')}</span>
+        </div>
+        <div class="field" data-field="allow_search_engines">
+          <label class="checkbox-label">
+            <input id="allow_search_engines" name="allow_search_engines" type="checkbox"${settings.allow_search_engines !== false ? raw(' checked') : ''}>
+            <span>${t('admin.allowSearchEngines')}</span>
+          </label>
+          <span class="field-hint">${t('admin.allowSearchEnginesHint')}</span>
+        </div>
+        <div class="field" data-field="allowed_ips">
+          <label for="allowed_ips">${t('admin.allowedIps')}</label>
+          <textarea id="allowed_ips" name="allowed_ips" rows="3" dir="ltr" maxlength="2000" placeholder="1.2.3.4">${settings.allowed_ips}</textarea>
+          <span class="field-hint">${t('admin.allowedIpsHint')}</span>
+          <span class="field-error"></span>
+        </div>
+        <div class="ip-helper">
+          <span class="muted">${t('admin.currentIp')}:</span>
+          <code dir="ltr">${access.client_ip || t('admin.noCurrentIp')}</code>
+          ${access.client_ip ? html`<button type="button" class="btn btn-ghost btn-sm" data-add-current-ip>${t('admin.addCurrentIp')}</button>` : ''}
+        </div>
+        <p class="field-hint">${t('admin.accessRebuildNote')}</p>
       </div>
       <div class="card">
         <h2>${t('admin.seoSection')}</h2>
@@ -392,6 +421,14 @@ export async function renderSettings(root: HTMLElement, ctx: AppContext): Promis
 
   const form = root.querySelector<HTMLFormElement>('#settings-form');
   if (!form) return;
+  root.querySelector<HTMLButtonElement>('[data-add-current-ip]')?.addEventListener('click', () => {
+    const area = form.querySelector<HTMLTextAreaElement>('#allowed_ips');
+    if (!area || !access.client_ip) return;
+    const entries = area.value.split(/[\s,;]+/).filter(Boolean);
+    if (!entries.includes(access.client_ip)) entries.push(access.client_ip);
+    area.value = entries.join('\n');
+    area.focus();
+  });
   bindSubmit(form, async () => {
     const site_title = fieldValue(form, 'site_title').trim();
     if (!site_title) {
@@ -404,6 +441,9 @@ export async function renderSettings(root: HTMLElement, ctx: AppContext): Promis
       tagline: fieldValue(form, 'tagline').trim(),
       description: fieldValue(form, 'description').trim(),
       footer_text: fieldValue(form, 'footer_text').trim(),
+      private_mode: form.querySelector<HTMLInputElement>('#private_mode')?.checked ?? false,
+      allow_search_engines: form.querySelector<HTMLInputElement>('#allow_search_engines')?.checked ?? true,
+      allowed_ips: fieldValue(form, 'allowed_ips').trim(),
       site_url: fieldValue(form, 'site_url').trim(),
       og_image: fieldValue(form, 'og_image').trim(),
       keywords: fieldValue(form, 'keywords').trim(),

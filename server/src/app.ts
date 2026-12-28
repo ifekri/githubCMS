@@ -1,4 +1,5 @@
 import type { Db } from './db.ts';
+import { evaluateAccess, isIndexingLocked, normalizeAllowedIps, type AccessInfo, type AccessSettings } from './access.ts';
 import { signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.ts';
 import { m, requestLang } from './messages.ts';
 import { contentDisposition, CURRENCIES, isValidAddress, isValidAmount } from './shop.ts';
@@ -197,7 +198,24 @@ const SETTINGS_FIELDS: Record<string, FieldSpec> = {
   keywords: { type: 'string', max: 500, default: '' },
   google_verification: { type: 'string', max: 200, default: '' },
   bing_verification: { type: 'string', max: 200, default: '' },
+  private_mode: { type: 'boolean', default: false },
+  allowed_ips: { type: 'string', max: 2000, trim: false, default: '' },
+  allow_search_engines: { type: 'boolean', default: true },
 };
+
+interface RouteContext {
+  user: TokenPayload | null;
+  access: AccessInfo;
+}
+
+const DEFAULT_ACCESS_SETTINGS: AccessSettings = { private_mode: false, allowed_ips: '', allow_search_engines: true };
+
+/** Public endpoints that must answer even while the private mode lock is active. */
+function isAccessExempt(method: string, pathname: string): boolean {
+  const seg = pathname.split('/').filter(Boolean);
+  if (method === 'GET' && seg.length === 1 && ['health', 'access', 'settings'].includes(seg[0])) return true;
+  return method === 'POST' && seg.length === 2 && seg[0] === 'auth' && seg[1] === 'login';
+}
 
 type Lang = 'en' | 'fa';
 
@@ -743,15 +761,19 @@ export function createApp(opts: AppOptions): WebHandler {
     });
   }
 
-  async function route(request: Request, method: string, lang: Lang): Promise<Response> {
+  async function route(request: Request, method: string, lang: Lang, context: RouteContext): Promise<Response> {
     const url = new URL(request.url);
     const seg = url.pathname.split('/').filter(Boolean).map((s) => {
       try { return decodeURIComponent(s); } catch { return s; }
     });
-    const user = getUser(request);
+    const { user, access } = context;
 
     if (seg.length === 1 && seg[0] === 'health' && method === 'GET') {
       return send(200, { ok: true });
+    }
+
+    if (seg.length === 1 && seg[0] === 'access' && method === 'GET') {
+      return send(200, access);
     }
 
     if (seg[0] === 'auth') {
@@ -834,11 +856,20 @@ export function createApp(opts: AppOptions): WebHandler {
     if (seg.length === 1 && seg[0] === 'settings') {
       if (method === 'GET') {
         const { rows } = await db.query('SELECT * FROM settings WHERE id = 1');
-        return send(200, rows[0]);
+        const row = rows[0] as Record<string, unknown> | undefined;
+        // Keep the admin's allow list private; authenticated admins still receive it.
+        return send(200, row ? (user ? row : { ...row, allowed_ips: '' }) : row);
       }
       if (method === 'PUT' || method === 'PATCH') {
         requireUser(user, lang);
         const data = validateFields(SETTINGS_FIELDS, await readJson(request, lang), true, lang);
+        if (typeof data.allowed_ips === 'string') {
+          const normalized = normalizeAllowedIps(data.allowed_ips);
+          if (!normalized.ok) {
+            throw validationError(lang, 'allowed_ips', m(lang, 'invalidAllowedIps', { value: normalized.invalid }));
+          }
+          data.allowed_ips = normalized.value;
+        }
         if (Object.keys(data).length === 0) throw new HttpError(422, 'validation_failed', m(lang, 'nothingToUpdate'));
         data.updated_at = new Date().toISOString();
         const keys = Object.keys(data);
@@ -853,18 +884,32 @@ export function createApp(opts: AppOptions): WebHandler {
   }
 
   return async (request) => {
-    if (request.method.toUpperCase() === 'OPTIONS') {
+    const method = request.method.toUpperCase();
+    if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(corsOrigin) });
     }
     const lang = requestLang(request);
     let response: Response;
+    let indexingLocked = false;
     try {
-      response = await route(request, request.method.toUpperCase(), lang);
+      const user = getUser(request);
+      const { rows } = await db.query<AccessSettings>(
+        'SELECT private_mode, allowed_ips, allow_search_engines FROM settings WHERE id = 1',
+      );
+      const accessSettings = rows[0] ?? DEFAULT_ACCESS_SETTINGS;
+      indexingLocked = isIndexingLocked(accessSettings);
+      const access = evaluateAccess(accessSettings, request, Boolean(user));
+      const pathname = new URL(request.url).pathname;
+      if (!access.allowed && !isAccessExempt(method, pathname)) {
+        throw new HttpError(403, 'access_denied', m(lang, 'accessDenied'));
+      }
+      response = await route(request, method, lang, { user, access });
     } catch (err) {
       response = handleError(err, lang);
     }
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(corsHeaders(corsOrigin))) headers.set(key, value);
+    if (indexingLocked) headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 }
