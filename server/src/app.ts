@@ -43,7 +43,7 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
 };
 
 type FieldSpec =
-  | { type: 'string'; max: number; required?: boolean; default?: string; trim?: boolean; slug?: boolean; url?: boolean }
+  | { type: 'string'; max: number; required?: boolean; default?: string; trim?: boolean; slug?: boolean; url?: boolean; absoluteUrl?: boolean }
   | { type: 'enum'; values: readonly string[]; required?: boolean; default?: string }
   | { type: 'uuid' }
   | { type: 'string[]'; maxItems: number; maxLen: number };
@@ -54,6 +54,8 @@ interface CollectionDef {
   publicStatus?: boolean;
   /** Sets author_id from the authenticated user on create. */
   author?: boolean;
+  /** Supports `?tag=` exact tag filtering. */
+  tags?: boolean;
   search: string[];
   sort: string[];
   fields: Record<string, FieldSpec>;
@@ -64,6 +66,7 @@ const COLLECTIONS: Record<string, CollectionDef> = {
     table: 'posts',
     publicStatus: true,
     author: true,
+    tags: true,
     search: ['title', 'excerpt', 'content'],
     sort: ['created_at', 'updated_at', 'published_at', 'title'],
     fields: {
@@ -106,6 +109,11 @@ const SETTINGS_FIELDS: Record<string, FieldSpec> = {
   tagline: { type: 'string', max: 300, default: '' },
   description: { type: 'string', max: 2000, default: '' },
   footer_text: { type: 'string', max: 500, default: '' },
+  site_url: { type: 'string', max: 500, default: '', absoluteUrl: true },
+  og_image: { type: 'string', max: 2000, default: '', url: true },
+  keywords: { type: 'string', max: 500, default: '' },
+  google_verification: { type: 'string', max: 200, default: '' },
+  bing_verification: { type: 'string', max: 200, default: '' },
 };
 
 function validateFields(specs: Record<string, FieldSpec>, body: unknown, partial: boolean): Record<string, unknown> {
@@ -132,6 +140,7 @@ function validateFields(specs: Record<string, FieldSpec>, body: unknown, partial
         if (text.length > spec.max) { fields[key] = `حداکثر ${spec.max} نویسه مجاز است`; break; }
         if (spec.slug && !SLUG_RE.test(text)) { fields[key] = 'نامک فقط می‌تواند شامل حروف، اعداد و خط تیره باشد'; break; }
         if (spec.url && text && !/^(https?:\/\/|\/)/i.test(text)) { fields[key] = 'آدرس تصویر باید با http(s):// یا / شروع شود'; break; }
+        if (spec.absoluteUrl && text && !/^https?:\/\/[^\s]+$/i.test(text)) { fields[key] = 'آدرس باید با http(s):// شروع شود'; break; }
         out[key] = text;
         break;
       }
@@ -154,6 +163,7 @@ function validateFields(specs: Record<string, FieldSpec>, body: unknown, partial
         const items = [...new Set(value.map((v) => (v as string).trim()).filter(Boolean))];
         if (items.length > spec.maxItems) { fields[key] = `حداکثر ${spec.maxItems} مورد مجاز است`; break; }
         if (items.some((v) => v.length > spec.maxLen)) { fields[key] = `هر مورد حداکثر ${spec.maxLen} نویسه مجاز است`; break; }
+        if (items.some((v) => /[\/\\\u0000-\u001f\u007f]/.test(v) || v === '.' || v === '..')) { fields[key] = 'برچسب نباید شامل / یا \\ باشد'; break; }
         out[key] = items;
         break;
       }
@@ -306,6 +316,10 @@ export function createApp(opts: AppOptions): WebHandler {
     if (def.fields.category_id) {
       const categoryId = url.searchParams.get('category_id');
       if (categoryId) add((n) => `category_id = $${n}`, parseId(categoryId));
+    }
+    if (def.tags) {
+      const tag = url.searchParams.get('tag')?.trim();
+      if (tag) add((n) => `tags @> ARRAY[$${n}]::text[]`, tag);
     }
     const q = url.searchParams.get('q')?.trim();
     if (q) {

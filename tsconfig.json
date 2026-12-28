@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "server/src", "server/neon", "tests", "neon.ts", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "server/src", "server/neon", "scripts", "tests", "neon.ts", "vite.config.ts", "vitest.config.ts"]
 }

@@ -2,7 +2,7 @@
 
 سامانه مدیریت محتوای وب‌سایت به سبک وردپرس: یک **بلاگ و پنل مدیریت فارسی (RTL)** که به‌صورت کاملاً استاتیک روی **GitHub Pages** منتشر می‌شود و داده‌ها و تصاویر آن روی زیرساخت **Neon** نگهداری می‌شوند.
 
-- **فرانت‌اند:** TypeScript + Vite (بدون فریم‌ورک سنگین)، خروجی استاتیک، مسیریابی Hash (بدون نیاز به rewrite سمت سرور)
+- **فرانت‌اند:** TypeScript + Vite (بدون فریم‌ورک سنگین)، خروجی استاتیک، مسیریابی History API با پیش‌رندر استاتیک صفحات (سازگار با لینک‌های هش قدیمی)
 - **بک‌اند:** دو **Neon Function** (اجرای مستقیم TypeScript، بدون سرور جداگانه):
   - `cms`: REST API اصلی (احراز هویت، نوشته‌ها، برگه‌ها، دسته‌بندی‌ها، تنظیمات، رسانه)
   - `media`: پردازش تصویر روی Trigger ذخیره‌سازی (`storage_object_created`) با `sharp`
@@ -61,15 +61,24 @@
 
 **سایت عمومی**
 - صفحه اصلی با هدر، جستجو، فهرست نوشته‌ها با صفحه‌بندی و دسته‌بندی‌ها
-- صفحه نوشته با رندر امن Markdown، برچسب‌ها، تصویر شاخص، زمان مطالعه و تاریخ شمسی
-- برگه‌های ثابت در منو و پابرگ، صفحه دسته‌بندی، جستجو و صفحه ۴۰۴
+- صفحه نوشته با رندر امن Markdown، فهرست مطالب (TOC)، برچسب‌ها، تصویر شاخص، زمان مطالعه، تاریخ شمسی، اشتراک‌گذاری و نوشته‌های مرتبط
+- برگه‌های ثابت در منو و پابرگ، آرشیو دسته‌بندی و **آرشیو برچسب (`/tag/…`)**، جستجو و صفحه ۴۰۴
 - پشتیبانی خودکار از حالت تاریک/روشن و `prefers-reduced-motion`
 
-**پنل مدیریت (`#/admin`)**
+**سئو**
+- URLهای تمیز و بدون هش (`/post/…`، `/page/…`، `/category/…`، `/tag/…`)؛ لینک‌های قدیمی `#/…` به‌طور خودکار به مسیر جدید هدایت می‌شوند
+- **پیش‌رندر استاتیک** همه صفحات عمومی در زمان Build (HTML کامل برای خزنده‌ها بدون نیاز به اجرای JS)
+- عنوان و توضیحات اختصاصی هر صفحه، `canonical`، Open Graph، Twitter Card، `og:locale=fa_IR`، فید RSS
+- داده‌های ساختاریافته JSON-LD: `WebSite` + `SearchAction`، `BlogPosting`، `WebPage`، `CollectionPage`، `BreadcrumbList` و `ItemList`
+- `sitemap.xml` خودکار، `rss.xml`، `robots.txt` (مسدودسازی `/admin` و نتایج جستجو) و `noindex` برای پنل مدیریت، جستجو و ۴۰۴
+- تنظیمات سئو در پنل: نشانی سایت، تصویر Open Graph، کلیدواژه‌ها و کد تأیید Google Search Console / Bing Webmaster Tools
+
+**پنل مدیریت (`/admin`)**
 - داشبورد با آمار و آخرین نوشته‌ها
 - مدیریت نوشته‌ها: فیلتر وضعیت، جستجو، نامک خودکار فارسی، پیش‌نمایش Markdown، دسته‌بندی، برچسب، پیش‌نویس/انتشار
 - **بارگذاری تصویر شاخص** با پیش‌نمایش و بهینه‌سازی خودکار
-- مدیریت برگه‌ها، دسته‌بندی‌ها و تنظیمات سایت
+- **کتابخانه رسانه** (بارگذاری، پیش‌نمایش، کپی نشانی، حذف)
+- مدیریت برگه‌ها، دسته‌بندی‌ها و تنظیمات سایت و سئو
 
 ---
 
@@ -81,8 +90,11 @@
 ├─ public/token.json                کانفیگ عمومی (فقط apiUrl)
 ├─ src/                             فرانت‌اند (TypeScript)
 │  ├─ lib/api.ts, cms.ts            کلاینت HTTP و لایه Repository (شامل متدهای media)
-│  ├─ lib/markdown.ts, html.ts      رندر امن Markdown و قالب Escape خودکار
+│  ├─ lib/router.ts                 مسیریاب History API + سازگاری با هش قدیمی
+│  ├─ lib/seo.ts                    متادیتای سئو، canonical، Open Graph، JSON-LD
+│  ├─ lib/markdown.ts, html.ts      رندر امن Markdown (با TOC) و قالب Escape خودکار
 │  └─ views/admin-posts.ts          ویرایشگر نوشته + بارگذاری تصویر شاخص
+├─ scripts/prerender.ts             پیش‌رندر صفحات، sitemap.xml، rss.xml، robots.txt، 404 و پوسته admin
 ├─ server/
 │  ├─ src/
 │  │  ├─ app.ts                     هسته REST API (Web-standard Request/Response)
@@ -140,7 +152,9 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 | `CORS_ORIGIN` | تابع `cms` (اختیاری) | پیش‌فرض `*`؛ می‌توانید دامنه Pages خود را بگذارید. |
 | `AWS_*` | تابع `cms` و `media` | هنگام دیپلوی باکت توسط Neon تزریق و در `.env` هم نوشته می‌شود (برای `neon dev`). |
 | `PORT` | فقط API محلی | پیش‌فرض `8787`. |
-| `API_URL` | فقط Workflow گیت‌هاب | اختیاری؛ برای بازنویسی `public/token.json` در زمان Build. |
+| `API_URL` | Workflow / پیش‌رندر | اختیاری؛ برای بازنویسی `public/token.json` در زمان Build و اتصال پیش‌رندر به API. |
+| `BASE_PATH` | Build فرانت‌اند | مسیر پایه انتشار؛ برای GitHub Pages پروژه‌ای `/githubCMS/` و در دامنه ریشه `/`. |
+| `SITE_URL` | Build / پیش‌رندر | نشانی کامل سایت برای canonical، sitemap، RSS و robots (در صورت خالی بودن `site_url` تنظیمات استفاده می‌شود). |
 
 ---
 
@@ -155,7 +169,7 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 | `GET /auth/me` | کاربر | اطلاعات کاربر جاری |
 | `POST /auth/logout` | عمومی | بدون حالت (توکن سمت کلاینت پاک می‌شود) |
 | `GET /settings` / `PUT /settings` | عمومی / کاربر | خواندن / ویرایش تنظیمات سایت |
-| `GET /collections/:name` | عمومی* | فهرست با `status`, `slug`, `category_id`, `q`, `sort`, `order`, `limit` (۱..۱۰۰), `offset` |
+| `GET /collections/:name` | عمومی* | فهرست با `status`, `slug`, `category_id`, `tag` (برچسب دقیق برای نوشته‌ها), `q`, `sort`, `order`, `limit` (۱..۱۰۰), `offset` |
 | `GET /collections/:name/:id` | عمومی* | یک رکورد |
 | `POST /collections/:name` | کاربر | ایجاد |
 | `PATCH /collections/:name/:id` | کاربر | ویرایش جزئی |
@@ -168,7 +182,7 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 `:name` یکی از `posts`، `pages`، `categories` است.
 \* برای `posts` و `pages`، کاربر ناشناس فقط رکوردهای `published` را می‌بیند. تلاش برای نوشتن بدون توکن معتبر → `401`. نامک تکراری → `409` (`slug_taken`). خطای اعتبارسنجی → `422` با جزئیات در `fields`. حجم بدنه JSON حداکثر ۱MB و حجم تصویر حداکثر ۵MB است (`413`).
 
-**جداول پایگاه‌داده:** `users`, `categories`, `posts`, `pages`, `settings`, `media` — مایگریشن idempotent است (`CREATE TABLE IF NOT EXISTS`).
+**جداول پایگاه‌داده:** `users`, `categories`, `posts`, `pages`, `settings`, `media` — مایگریشن idempotent است (`CREATE TABLE IF NOT EXISTS` و `ADD COLUMN IF NOT EXISTS` برای ستون‌های جدید سئو و ایندکس GIN برچسب‌ها).
 
 ---
 
@@ -180,9 +194,9 @@ npm test            # همه تست‌ها (Vitest)
 npm run build       # typecheck + ساخت dist/
 ```
 
-- **واحد:** slugify فارسی، Markdown و مقاومت XSS، قالب HTML و مسیریاب، تاریخ شمسی، هش رمز و توکن HMAC، نرمال‌سازی URI.
+- **واحد:** slugify فارسی، Markdown و مقاومت XSS، TOC، قالب HTML، مسیریاب History/هش، متادیتای سئو، تاریخ شمسی، هش رمز و توکن HMAC، نرمال‌سازی URI.
 - **DOM (jsdom):** فرم ورود، رندر صفحه اصلی و جلوگیری از XSS، خروج از حساب.
-- **یکپارچه واقعی:** اگر `DATABASE_URL` یا `DATABASE_POSTGRES_URI` موجود باشد، یک Schema موقت در PostgreSQL ساخته می‌شود و کل چرخه (ورود، دسته‌بندی، نوشته، انتشار، جستجو، دسترسی‌ها، خطاها، حذف) به‌علاوه **آپلود تصویر، پردازش Trigger با `sharp`، وضعیت `failed` و حذف اشیای باکت** با `ApiClient`/`Cms` واقعی آزمایش و سپس Schema حذف می‌شود.
+- **یکپارچه واقعی:** اگر `DATABASE_URL` یا `DATABASE_POSTGRES_URI` موجود باشد، یک Schema موقت در PostgreSQL ساخته می‌شود و کل چرخه (ورود، دسته‌بندی، نوشته، انتشار، جستجو، فیلتر برچسب، تنظیمات سئو، دسترسی‌ها، خطاها، حذف) به‌علاوه **آپلود تصویر، پردازش Trigger با `sharp`، وضعیت `failed` و حذف اشیای باکت** با `ApiClient`/`Cms` واقعی آزمایش و سپس Schema حذف می‌شود.
 
 ---
 
@@ -243,7 +257,9 @@ Workflow در `.github/workflows/deploy.yml` آماده است:
    - **Secret:** `DATABASE_POSTGRES_URI` = رشته اتصال همان دیتابیسی که تابع `cms` استفاده می‌کند (در تست‌های یکپارچه CI و همگام‌سازی مدیر به کار می‌رود). مقدار درست همان `DATABASE_URL` است که `neon deploy` در `.env` می‌نویسد.
    - **Secret:** `ADMIN_EMAIL` و `ADMIN_PASSWORD` = اطلاعات ورود مدیر؛ Workflow در هر اجرا با `npm run db:admin` حساب مدیر را می‌سازد یا ایمیل/رمز آن را با این مقادیر همگام می‌کند (در حالت تک‌مدیره، تغییر ایمیل همان حساب را تغییر نام می‌دهد). با تغییر این Secretها، کافی است Workflow را دوباره اجرا کنید (Push جدید یا `workflow_dispatch`).
    - **Variable (اختیاری):** `API_URL` = آدرس تابع `cms`؛ اگر تعریف نشود، همان مقدار موجود در `public/token.json` استفاده می‌شود.
-4. با هر Push روی `main`، مراحل `npm ci`، تست، Build و انتشار روی Pages انجام می‌شود.
+   - **Variable (اختیاری):** `SITE_URL` = نشانی کامل سایت؛ پیش‌فرض `https://ifekri.github.io/githubCMS`.
+4. با هر Push روی `main`، مراحل `npm ci`، تست، مایگریشن دیتابیس، همگام‌سازی مدیر، Build (شامل پیش‌رندر و ساخت sitemap/RSS/robots) و انتشار روی Pages انجام می‌شود.
+5. آدرس‌های تولیدی: سایت `https://ifekri.github.io/githubCMS/` و پنل مدیریت `https://ifekri.github.io/githubCMS/admin` (لینک مدیریت در صفحات عمومی قرار داده نمی‌شود).
 
 > برای عوض‌کردن آدرس API بدون Build مجدد می‌توانید `token.json` کنار `index.html` در خروجی Pages را ویرایش کنید؛ چون در زمان اجرا با `cache: 'no-store'` خوانده می‌شود.
 

@@ -2,16 +2,17 @@ import type { AppContext } from '../context.ts';
 import { saveSession } from '../lib/auth.ts';
 import { bindSubmit, fieldValue } from '../lib/forms.ts';
 import { html, setHtml } from '../lib/html.ts';
+import { buildPath } from '../lib/router.ts';
 import { toast } from '../lib/toast.ts';
 
 export function renderLogin(root: HTMLElement, ctx: AppContext, nextPath: string): void {
-  ctx.setTitle('ورود به پنل مدیریت');
   const s = ctx.settings;
+  ctx.setSeo({ title: `ورود به پنل مدیریت | ${s.site_title}`, noindex: true });
   setHtml(
     root,
     html`<div class="auth-page">
       <div class="auth-card card">
-        <a class="brand auth-brand" href="#/">
+        <a class="brand auth-brand" href="${buildPath('/')}">
           <span class="brand-mark">${s.site_title.slice(0, 1)}</span>
           <span class="brand-text">${s.site_title}</span>
         </a>
@@ -31,7 +32,7 @@ export function renderLogin(root: HTMLElement, ctx: AppContext, nextPath: string
           </div>
           <button class="btn btn-primary btn-block" type="submit">ورود</button>
         </form>
-        <p class="auth-back"><a href="#/">بازگشت به سایت</a></p>
+        <p class="auth-back"><a href="${buildPath('/')}">بازگشت به سایت</a></p>
       </div>
     </div>`,
   );

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 CREATE INDEX IF NOT EXISTS posts_status_published_at_idx ON posts (status, published_at DESC);
 CREATE INDEX IF NOT EXISTS posts_category_id_idx ON posts (category_id);
+CREATE INDEX IF NOT EXISTS posts_tags_gin_idx ON posts USING GIN (tags);
 
 CREATE TABLE IF NOT EXISTS pages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -73,9 +74,21 @@ CREATE TABLE IF NOT EXISTS settings (
   tagline text NOT NULL DEFAULT '',
   description text NOT NULL DEFAULT '',
   footer_text text NOT NULL DEFAULT '',
+  site_url text NOT NULL DEFAULT '',
+  og_image text NOT NULL DEFAULT '',
+  keywords text NOT NULL DEFAULT '',
+  google_verification text NOT NULL DEFAULT '',
+  bing_verification text NOT NULL DEFAULT '',
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Upgrade databases created before the SEO settings existed.
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS site_url text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS og_image text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS keywords text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS google_verification text NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS bing_verification text NOT NULL DEFAULT '';
 `;
 
 export interface MigrateOptions {

@@ -3,7 +3,7 @@ import { formatDate, parseTags } from '../lib/format.ts';
 import { bindSubmit, fieldValue } from '../lib/forms.ts';
 import { html, raw, setHtml, type SafeHtml } from '../lib/html.ts';
 import { renderMarkdown } from '../lib/markdown.ts';
-import { buildHash, type ParsedRoute } from '../lib/router.ts';
+import { buildPath, routeWithQuery, type ParsedRoute } from '../lib/router.ts';
 import { slugify } from '../lib/slug.ts';
 import { toast } from '../lib/toast.ts';
 import type { Page, PageInput, Post, PostInput, Status } from '../types.ts';
@@ -29,7 +29,7 @@ function statusTabs(basePath: string, current: Status | undefined, q: string): S
   return html`<nav class="tabs" aria-label="فیلتر وضعیت">
     ${tabs.map(
       (t) =>
-        html`<a class="tab ${t.value === current ? 'active' : ''}" href="${buildHash(basePath, { status: t.value, q })}">${t.label}</a>`,
+        html`<a class="tab ${t.value === current ? 'active' : ''}" href="${buildPath(basePath, { status: t.value, q })}">${t.label}</a>`,
     )}
   </nav>`;
 }
@@ -43,7 +43,7 @@ function bindListControls(
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     const q = fieldValue(form, 'q').trim();
-    ctx.navigate(buildHash(opts.basePath, { status: opts.status, q }));
+    ctx.navigate(routeWithQuery(opts.basePath, { status: opts.status, q }));
   });
   root.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -84,16 +84,16 @@ export async function renderPostList(root: HTMLElement, ctx: AppContext, route: 
               const cat = p.category_id ? cats.get(p.category_id) : undefined;
               return html`<tr>
                 <td>
-                  <a class="table-title" href="${buildHash(`/admin/posts/${p.id}`)}">${p.title}</a>
+                  <a class="table-title" href="${buildPath(`/admin/posts/${p.id}`)}">${p.title}</a>
                   <div class="table-sub muted" dir="ltr">/${p.slug}</div>
                 </td>
                 <td>${cat ? cat.name : html`<span class="muted">—</span>`}</td>
                 <td>${statusBadge(p.status)}</td>
                 <td class="muted nowrap">${formatDate(p.updated_at)}</td>
                 <td class="cell-actions">
-                  <a class="btn btn-sm btn-outline" href="${buildHash(`/admin/posts/${p.id}`)}">ویرایش</a>
+                  <a class="btn btn-sm btn-outline" href="${buildPath(`/admin/posts/${p.id}`)}">ویرایش</a>
                   ${p.status === 'published'
-                    ? html`<a class="btn btn-sm btn-ghost" href="${buildHash(`/post/${encodeURIComponent(p.slug)}`)}" target="_blank" rel="noopener">مشاهده</a>`
+                    ? html`<a class="btn btn-sm btn-ghost" href="${buildPath(`/post/${encodeURIComponent(p.slug)}`)}" target="_blank" rel="noopener">مشاهده</a>`
                     : ''}
                   <button class="btn btn-sm btn-danger-ghost" type="button" data-delete="${p.id}" data-title="${p.title}">حذف</button>
                 </td>
@@ -105,7 +105,7 @@ export async function renderPostList(root: HTMLElement, ctx: AppContext, route: 
     : emptyState(
         q || status ? 'نتیجه‌ای یافت نشد' : 'هنوز نوشته‌ای ندارید',
         q || status ? 'فیلترها یا عبارت جستجو را تغییر دهید.' : 'اولین نوشته خود را بنویسید و منتشر کنید.',
-        q || status ? raw('') : html`<a class="btn btn-primary" href="#/admin/posts/new">نوشته جدید</a>`,
+        q || status ? raw('') : html`<a class="btn btn-primary" href="${buildPath('/admin/posts/new')}">نوشته جدید</a>`,
       );
 
   const body = html`
@@ -117,12 +117,12 @@ export async function renderPostList(root: HTMLElement, ctx: AppContext, route: 
     </div>
     <section class="card">
       ${table}
-      ${paginationHtml(page, totalPages, (p) => buildHash('/admin/posts', { status, q, page: p > 1 ? p : undefined }))}
+      ${paginationHtml(page, totalPages, (p) => buildPath('/admin/posts', { status, q, page: p > 1 ? p : undefined }))}
     </section>`;
 
   setHtml(
     root,
-    adminLayout(ctx, 'posts', 'نوشته‌ها', body, html`<a class="btn btn-primary" href="#/admin/posts/new">نوشته جدید</a>`),
+    adminLayout(ctx, 'posts', 'نوشته‌ها', body, html`<a class="btn btn-primary" href="${buildPath('/admin/posts/new')}">نوشته جدید</a>`),
   );
   bindAdminChrome(root, ctx);
   bindListControls(root, ctx, {
@@ -190,7 +190,7 @@ export async function renderPostEditor(root: HTMLElement, ctx: AppContext, id?: 
             <div class="editor-actions">
               <button class="btn btn-primary btn-block" type="submit">${id ? 'ذخیره تغییرات' : 'ایجاد نوشته'}</button>
               ${post?.status === 'published'
-                ? html`<a class="btn btn-outline btn-block" href="${buildHash(`/post/${encodeURIComponent(post.slug)}`)}" target="_blank" rel="noopener">مشاهده در سایت</a>`
+                ? html`<a class="btn btn-outline btn-block" href="${buildPath(`/post/${encodeURIComponent(post.slug)}`)}" target="_blank" rel="noopener">مشاهده در سایت</a>`
                 : ''}
             </div>
             ${post ? html`<p class="muted editor-meta">آخرین ویرایش: ${formatDate(post.updated_at, true)}</p>` : ''}
@@ -238,7 +238,7 @@ export async function renderPostEditor(root: HTMLElement, ctx: AppContext, id?: 
 
   setHtml(
     root,
-    adminLayout(ctx, 'posts', id ? 'ویرایش نوشته' : 'نوشته جدید', body, html`<a class="btn btn-sm btn-ghost" href="#/admin/posts">بازگشت به لیست</a>`),
+    adminLayout(ctx, 'posts', id ? 'ویرایش نوشته' : 'نوشته جدید', body, html`<a class="btn btn-sm btn-ghost" href="${buildPath('/admin/posts')}">بازگشت به لیست</a>`),
   );
   bindAdminChrome(root, ctx);
 
@@ -374,15 +374,15 @@ export async function renderPageList(root: HTMLElement, ctx: AppContext, route: 
               (p) =>
                 html`<tr>
                   <td>
-                    <a class="table-title" href="${buildHash(`/admin/pages/${p.id}`)}">${p.title}</a>
+                    <a class="table-title" href="${buildPath(`/admin/pages/${p.id}`)}">${p.title}</a>
                     <div class="table-sub muted" dir="ltr">/${p.slug}</div>
                   </td>
                   <td>${statusBadge(p.status)}</td>
                   <td class="muted nowrap">${formatDate(p.updated_at)}</td>
                   <td class="cell-actions">
-                    <a class="btn btn-sm btn-outline" href="${buildHash(`/admin/pages/${p.id}`)}">ویرایش</a>
+                    <a class="btn btn-sm btn-outline" href="${buildPath(`/admin/pages/${p.id}`)}">ویرایش</a>
                     ${p.status === 'published'
-                      ? html`<a class="btn btn-sm btn-ghost" href="${buildHash(`/page/${encodeURIComponent(p.slug)}`)}" target="_blank" rel="noopener">مشاهده</a>`
+                      ? html`<a class="btn btn-sm btn-ghost" href="${buildPath(`/page/${encodeURIComponent(p.slug)}`)}" target="_blank" rel="noopener">مشاهده</a>`
                       : ''}
                     <button class="btn btn-sm btn-danger-ghost" type="button" data-delete="${p.id}" data-title="${p.title}">حذف</button>
                   </td>
@@ -394,7 +394,7 @@ export async function renderPageList(root: HTMLElement, ctx: AppContext, route: 
     : emptyState(
         q || status ? 'نتیجه‌ای یافت نشد' : 'هنوز برگه‌ای ندارید',
         q || status ? 'فیلترها یا عبارت جستجو را تغییر دهید.' : 'برگه‌هایی مثل «درباره ما» و «تماس با ما» را اینجا بسازید.',
-        q || status ? raw('') : html`<a class="btn btn-primary" href="#/admin/pages/new">برگه جدید</a>`,
+        q || status ? raw('') : html`<a class="btn btn-primary" href="${buildPath('/admin/pages/new')}">برگه جدید</a>`,
       );
 
   const body = html`
@@ -406,12 +406,12 @@ export async function renderPageList(root: HTMLElement, ctx: AppContext, route: 
     </div>
     <section class="card">
       ${table}
-      ${paginationHtml(page, totalPages, (p) => buildHash('/admin/pages', { status, q, page: p > 1 ? p : undefined }))}
+      ${paginationHtml(page, totalPages, (p) => buildPath('/admin/pages', { status, q, page: p > 1 ? p : undefined }))}
     </section>`;
 
   setHtml(
     root,
-    adminLayout(ctx, 'pages', 'برگه‌ها', body, html`<a class="btn btn-primary" href="#/admin/pages/new">برگه جدید</a>`),
+    adminLayout(ctx, 'pages', 'برگه‌ها', body, html`<a class="btn btn-primary" href="${buildPath('/admin/pages/new')}">برگه جدید</a>`),
   );
   bindAdminChrome(root, ctx);
   bindListControls(root, ctx, {
@@ -471,7 +471,7 @@ export async function renderPageEditor(root: HTMLElement, ctx: AppContext, id?: 
             <div class="editor-actions">
               <button class="btn btn-primary btn-block" type="submit">${id ? 'ذخیره تغییرات' : 'ایجاد برگه'}</button>
               ${page?.status === 'published'
-                ? html`<a class="btn btn-outline btn-block" href="${buildHash(`/page/${encodeURIComponent(page.slug)}`)}" target="_blank" rel="noopener">مشاهده در سایت</a>`
+                ? html`<a class="btn btn-outline btn-block" href="${buildPath(`/page/${encodeURIComponent(page.slug)}`)}" target="_blank" rel="noopener">مشاهده در سایت</a>`
                 : ''}
             </div>
             ${page ? html`<p class="muted editor-meta">آخرین ویرایش: ${formatDate(page.updated_at, true)}</p>` : ''}
@@ -485,7 +485,7 @@ export async function renderPageEditor(root: HTMLElement, ctx: AppContext, id?: 
 
   setHtml(
     root,
-    adminLayout(ctx, 'pages', id ? 'ویرایش برگه' : 'برگه جدید', body, html`<a class="btn btn-sm btn-ghost" href="#/admin/pages">بازگشت به لیست</a>`),
+    adminLayout(ctx, 'pages', id ? 'ویرایش برگه' : 'برگه جدید', body, html`<a class="btn btn-sm btn-ghost" href="${buildPath('/admin/pages')}">بازگشت به لیست</a>`),
   );
   bindAdminChrome(root, ctx);
 

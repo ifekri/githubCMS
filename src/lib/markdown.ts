@@ -1,4 +1,5 @@
 import { escapeHtml } from './html.ts';
+import { slugify } from './slug.ts';
 
 /**
  * Small XSS-safe Markdown renderer. Raw HTML in the source is always escaped; only
@@ -7,6 +8,18 @@ import { escapeHtml } from './html.ts';
  * unordered lists, horizontal rules, links and images (http/https/mailto/tel/relative).
  */
 const SAFE_URL = /^(https?:\/\/|mailto:|tel:|\/(?!\/)|#|\.{1,2}\/)/i;
+
+export interface TocItem {
+  id: string;
+  text: string;
+  level: number;
+}
+
+interface RenderOptions {
+  headingIds?: boolean;
+  toc?: TocItem[];
+  usedIds?: Set<string>;
+}
 
 function inline(text: string): string {
   let s = escapeHtml(text);
@@ -28,11 +41,29 @@ function inline(text: string): string {
   return s;
 }
 
+function plainHeading(raw: string): string {
+  return raw
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[*_~]/g, '')
+    .trim();
+}
+
+function headingId(text: string, used: Set<string>): string {
+  const base = slugify(text) || 'section';
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  used.add(id);
+  return id;
+}
+
 const BLOCK_START = /^(```|#{1,6}\s|>\s?|[-*+]\s|\d+[.)]\s|-{3,}\s*$|\*{3,}\s*$)/;
 
-export function renderMarkdown(markdown: string): string {
+function render(markdown: string, opts: RenderOptions): string {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
+  const used = opts.usedIds ?? new Set<string>();
   let i = 0;
 
   while (i < lines.length) {
@@ -60,7 +91,14 @@ export function renderMarkdown(markdown: string): string {
     const heading = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
     if (heading) {
       const level = heading[1].length;
-      out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      const text = plainHeading(heading[2]);
+      if (opts.headingIds && level >= 2 && level <= 4) {
+        const id = headingId(text, used);
+        opts.toc?.push({ id, text, level });
+        out.push(`<h${level} id="${escapeHtml(id)}">${inline(heading[2])}</h${level}>`);
+      } else {
+        out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+      }
       i++;
       continue;
     }
@@ -77,7 +115,7 @@ export function renderMarkdown(markdown: string): string {
         buf.push(lines[i].replace(/^>\s?/, ''));
         i++;
       }
-      out.push(`<blockquote>${renderMarkdown(buf.join('\n'))}</blockquote>`);
+      out.push(`<blockquote>${render(buf.join('\n'), opts)}</blockquote>`);
       continue;
     }
 
@@ -110,4 +148,15 @@ export function renderMarkdown(markdown: string): string {
   }
 
   return out.join('\n');
+}
+
+export function renderMarkdown(markdown: string): string {
+  return render(markdown, {});
+}
+
+/** Renders Markdown and adds stable ids to h2–h4 headings plus a table of contents list. */
+export function renderMarkdownWithToc(markdown: string): { html: string; toc: TocItem[] } {
+  const toc: TocItem[] = [];
+  const html = render(markdown, { headingIds: true, toc, usedIds: new Set<string>() });
+  return { html, toc };
 }

@@ -47,6 +47,18 @@ jobs:
         env:
           DATABASE_POSTGRES_URI: ${{ secrets.DATABASE_POSTGRES_URI }}
 
+      - name: Run database migrations
+        run: |
+          if [ -z "$DATABASE_POSTGRES_URI" ]; then
+            echo "Migration skipped: DATABASE_POSTGRES_URI secret is not set"
+            exit 0
+          fi
+          npm run db:migrate
+        env:
+          DATABASE_POSTGRES_URI: ${{ secrets.DATABASE_POSTGRES_URI }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+
       # GitHub Actions secrets are the source of truth for the admin login:
       # creates the account, or updates its email/password when a secret changes.
       - name: Sync admin account from GitHub secrets
@@ -63,6 +75,10 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          BASE_PATH: /githubCMS/
+          SITE_URL: ${{ vars.SITE_URL || 'https://ifekri.github.io/githubCMS' }}
+          API_URL: ${{ vars.API_URL }}
 
       - name: Configure Pages
         uses: actions/configure-pages@v6

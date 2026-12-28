@@ -206,6 +206,10 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     expect((await pub.listPosts({ q: '%' })).total).toBe(0);
     expect((await pub.listPosts({ category_id: categoryId })).total).toBe(1);
     expect((await pub.listPosts({ category_id: '00000000-0000-0000-0000-000000000000' })).total).toBe(0);
+    expect((await pub.listPosts({ tag: 'وب' })).total).toBe(1);
+    expect((await pub.listPosts({ tag: 'تست' })).items[0]?.id).toBe(post.id);
+    expect((await pub.listPosts({ tag: 'وبی' })).total).toBe(0);
+    expect((await pub.listPosts({ tag: 'ناموجود' })).total).toBe(0);
 
     // sorting / limits
     await expect(pub.listPosts({ sort: 'password_hash' })).rejects.toMatchObject({ status: 400 });
@@ -234,6 +238,10 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     expect((orphan as ApiError).code).toBe('invalid_reference');
 
     await expect(admin.createPost(validPost({ slug: 'bad-status', status: 'archived' as never }))).rejects.toMatchObject({ status: 422 });
+    const badTag = await admin.createPost(validPost({ slug: 'bad-tag', tags: ['ok', 'a/b'] })).catch((e: unknown) => e);
+    expect(badTag).toBeInstanceOf(ApiError);
+    expect((badTag as ApiError).status).toBe(422);
+    expect((badTag as ApiError).fields).toHaveProperty('tags');
     await expect(admin.updatePost(postId, {})).rejects.toMatchObject({ status: 422 });
   });
 
@@ -245,11 +253,26 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
 
     await expect(pub.saveSettings({ site_title: 'هک' })).rejects.toMatchObject({ status: 401 });
 
-    const saved = await admin.saveSettings({ site_title: 'سایت آزمایشی', tagline: 'شعار تست', description: 'توضیح', footer_text: '© تست' });
-    expect(saved.site_title).toBe('سایت آزمایشی');
-    expect(saved.tagline).toBe('شعار تست');
-    expect((await pub.getSettings()).footer_text).toBe('© تست');
+    const seo = await admin.saveSettings({
+      site_title: 'سایت آزمایشی',
+      tagline: 'شعار تست',
+      description: 'توضیح',
+      footer_text: '© تست',
+      site_url: 'https://example.com/blog',
+      og_image: '/images/og.jpg',
+      keywords: 'فناوری، وب',
+      google_verification: 'google-code',
+      bing_verification: 'bing-code',
+    });
+    expect(seo.site_title).toBe('سایت آزمایشی');
+    expect(seo.tagline).toBe('شعار تست');
+    expect(seo.site_url).toBe('https://example.com/blog');
+    expect(seo.og_image).toBe('/images/og.jpg');
+    expect((await pub.getSettings()).keywords).toBe('فناوری، وب');
+    expect((await pub.getSettings()).google_verification).toBe('google-code');
     await expect(admin.saveSettings({ site_title: '' })).rejects.toMatchObject({ status: 422 });
+    await expect(admin.saveSettings({ site_url: 'ftp://example.com' })).rejects.toMatchObject({ status: 422 });
+    await expect(admin.saveSettings({ og_image: 'javascript:alert(1)' })).rejects.toMatchObject({ status: 422 });
     await expect(admin.saveSettings({})).rejects.toMatchObject({ status: 422 });
   });
 

@@ -67,6 +67,11 @@ export interface Settings {
   tagline: string;
   description: string;
   footer_text: string;
+  site_url: string;
+  og_image: string;
+  keywords: string;
+  google_verification: string;
+  bing_verification: string;
   updated_at: string;
 }
 

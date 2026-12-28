@@ -20,6 +20,7 @@ function makeCtx(partial: Partial<AppContext> & { cms: Cms }): AppContext {
     setSession: vi.fn(),
     setSettings: vi.fn(),
     setTitle: vi.fn(),
+    setSeo: vi.fn(),
     ...partial,
   };
 }
@@ -113,16 +114,17 @@ describe('public home view', () => {
     expect(root.querySelector('img')).toBeNull();
     expect(root.querySelector('script')).toBeNull();
     expect(htmlOut).toContain('فناوری');
-    expect(htmlOut).toContain('#/post/good-post');
-    expect(htmlOut).toContain('#/page/about');
+    expect(htmlOut).toContain('/post/good-post');
+    expect(htmlOut).toContain('/page/about');
     // The admin panel is reachable only by its direct URL, never linked from the public site.
-    expect(root.querySelector('a[href^="#/admin"]')).toBeNull();
+    expect(root.querySelector('a[href*="/admin"]')).toBeNull();
     expect(listPosts).toHaveBeenCalledWith(expect.objectContaining({ status: 'published', limit: 6, offset: 0, q: '' }));
+    expect(ctx.setSeo).toHaveBeenCalledWith(expect.objectContaining({ path: '/', type: 'website' }));
 
     const searchInput = root.querySelector<HTMLInputElement>('form[data-search] input[name="q"]')!;
     searchInput.value = 'سلام';
     searchInput.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    expect(ctx.navigate).toHaveBeenCalledWith('#/?q=%D8%B3%D9%84%D8%A7%D9%85');
+    expect(ctx.navigate).toHaveBeenCalledWith('/?q=%D8%B3%D9%84%D8%A7%D9%85');
   });
 });
 

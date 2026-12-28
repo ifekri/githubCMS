@@ -16,7 +16,7 @@ import type {
 } from '../types.ts';
 
 type ListQuery = { limit?: number; offset?: number; sort?: string; order?: 'asc' | 'desc' };
-export type PostQuery = ListQuery & { status?: Status; q?: string; category_id?: string; slug?: string };
+export type PostQuery = ListQuery & { status?: Status; q?: string; category_id?: string; tag?: string; slug?: string };
 export type PageQuery = ListQuery & { status?: Status; q?: string; slug?: string };
 export type CategoryQuery = ListQuery & { q?: string; slug?: string };
 

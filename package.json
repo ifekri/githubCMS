@@ -14,7 +14,7 @@
     "db:migrate": "node server/src/migrate-cli.ts",
     "db:admin": "node server/src/admin-cli.ts",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prerender.ts",
     "preview": "vite preview",
     "test": "vitest run"
   },
