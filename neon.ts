@@ -5,6 +5,8 @@ export default defineConfig({
   buckets: {
     // Public read so image URLs work directly in posts; writes still require branch credentials.
     media: { access: "public_read" },
+    // Private so paid product files can only be fetched by the CMS function after payment.
+    files: { access: "private" },
   },
   functions: {
     cms: {

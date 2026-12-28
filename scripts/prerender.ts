@@ -7,13 +7,15 @@ import { Cms } from '../src/lib/cms.ts';
 import { langOf, localeOf, translator } from '../src/lib/i18n.ts';
 import { basePrefix, parsePath } from '../src/lib/router.ts';
 import { renderSeoHead, resolveSiteUrl } from '../src/lib/seo.ts';
-import type { Category, Page, Post } from '../src/types.ts';
+import type { Category, Page, Post, Product } from '../src/types.ts';
 import {
   buildCategoryView,
   buildHomeView,
   buildNotFoundView,
   buildPageView,
   buildPostView,
+  buildProductView,
+  buildStoreView,
   buildTagView,
   type SiteView,
 } from '../src/views/site.ts';
@@ -75,6 +77,16 @@ async function listAllCategories(cms: Cms): Promise<Category[]> {
   const items: Category[] = [];
   for (let offset = 0; ; offset += 100) {
     const res = await cms.listCategories({ limit: 100, offset, sort: 'name', order: 'asc' });
+    items.push(...res.items);
+    if (res.items.length === 0 || items.length >= res.total) break;
+  }
+  return items;
+}
+
+async function listAllProducts(cms: Cms): Promise<Product[]> {
+  const items: Product[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const res = await cms.listProducts({ status: 'published', limit: 100, offset, sort: 'published_at', order: 'desc' });
     items.push(...res.items);
     if (res.items.length === 0 || items.length >= res.total) break;
   }
@@ -191,10 +203,31 @@ async function main(): Promise<void> {
 
   if (apiOk) {
     try {
-      const [posts, pages, categories] = await Promise.all([listAllPosts(cms), listAllPages(cms), listAllCategories(cms)]);
+      const [posts, pages, categories, products] = await Promise.all([
+        listAllPosts(cms),
+        listAllPages(cms),
+        listAllCategories(cms),
+        listAllProducts(cms),
+      ]);
 
       await writePage('/', await buildHomeView(ctx, parsePath('/')));
       sitemapEntries[0].lastmod = posts[0]?.updated_at;
+
+      try {
+        await writePage('/store', await buildStoreView(ctx));
+        sitemapEntries.push({ path: '/store', lastmod: products[0]?.updated_at });
+      } catch (err) {
+        warn('store page skipped', err);
+      }
+      for (const product of products) {
+        try {
+          const routePath = `/product/${encodeURIComponent(product.slug)}`;
+          await writePage(routePath, await buildProductView(ctx, product.slug));
+          sitemapEntries.push({ path: routePath, lastmod: product.updated_at || product.published_at || product.created_at });
+        } catch (err) {
+          warn(`product ${product.slug} skipped`, err);
+        }
+      }
 
       for (const post of posts) {
         try {

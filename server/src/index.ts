@@ -1,6 +1,6 @@
 import { createNodeServer } from './adapter.ts';
 import { createPool } from './db.ts';
-import { createS3MediaStore, MEDIA_BUCKET } from './media-store.ts';
+import { FILES_BUCKET, MEDIA_BUCKET, createS3MediaStore } from './media-store.ts';
 import { migrate } from './migrate.ts';
 import { createApp } from './app.ts';
 
@@ -27,8 +27,12 @@ const mediaStore =
   endpoint && region && accessKeyId && secretAccessKey
     ? createS3MediaStore({ bucket: MEDIA_BUCKET, endpoint, region, accessKeyId, secretAccessKey })
     : undefined;
+const fileStore =
+  endpoint && region && accessKeyId && secretAccessKey
+    ? createS3MediaStore({ bucket: FILES_BUCKET, endpoint, region, accessKeyId, secretAccessKey })
+    : undefined;
 
-const app = createApp({ db: pool, jwtSecret, corsOrigin: process.env.CORS_ORIGIN ?? '*', mediaStore });
+const app = createApp({ db: pool, jwtSecret, corsOrigin: process.env.CORS_ORIGIN ?? '*', mediaStore, fileStore });
 const server = createNodeServer(app);
 
 server.listen(port, () => console.log(`[api] listening on http://localhost:${port}`));

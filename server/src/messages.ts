@@ -39,6 +39,21 @@ const M = {
   pathNotFound: ['Path not found', 'مسیر یافت نشد'],
   methodNotAllowed: ['Request method not allowed', 'متد درخواست مجاز نیست'],
   collectionNotFound: ['Collection not found', 'مجموعه یافت نشد'],
+  mustBeBoolean: ['Must be true or false', 'باید درست یا نادرست باشد'],
+  invalidDecimal: ['Enter a valid amount, e.g. 0.005', 'مبلغ معتبر وارد کنید، مثلاً ۰٫۰۰۵'],
+  positiveAmount: ['Amount must be greater than zero', 'مبلغ باید بیشتر از صفر باشد'],
+  invalidAddress: ['Enter a valid {currency} address', 'آدرس {currency} معتبر وارد کنید'],
+  addressExists: ['This address is already saved for this currency', 'این آدرس قبلاً برای این ارز ثبت شده است'],
+  fileRequiredToPublish: ['Upload the product file before publishing', 'برای انتشار، فایل محصول را بارگذاری کنید'],
+  noAddress: ['No active payment address is configured for {currency} yet', 'هنوز آدرس پرداخت فعالی برای {currency} ثبت نشده است'],
+  paymentRequired: ['Payment has not been confirmed for this order yet', 'پرداخت این سفارش هنوز تأیید نشده است'],
+  fileUnavailable: ['File storage service is unavailable', 'سرویس ذخیره‌سازی فایل در دسترس نیست'],
+  fileStoreFailed: ['Could not store the file in object storage', 'ذخیره فایل در فضای ابری ناموفق بود'],
+  fileTooLarge: ['File must be 25 MB or smaller', 'حجم فایل نباید بیشتر از ۲۵ مگابایت باشد'],
+  emptyFile: ['File is empty', 'فایل خالی است'],
+  invalidEmail: ['Enter a valid email address', 'ایمیل معتبر وارد کنید'],
+  productNotFound: ['Product not found', 'محصول یافت نشد'],
+  productUnavailable: ['This product is not available for purchase', 'این محصول برای خرید در دسترس نیست'],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type ServerMessageKey = keyof typeof M;

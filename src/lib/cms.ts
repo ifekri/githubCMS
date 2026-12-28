@@ -5,12 +5,20 @@ import type {
   Category,
   CategoryInput,
   CollectionName,
+  CryptoAddress,
+  CryptoAddressInput,
   ListResponse,
   MediaItem,
+  Order,
+  OrderInput,
+  OrderStatus,
   Page,
   PageInput,
   Post,
   PostInput,
+  Product,
+  ProductFile,
+  ProductInput,
   Settings,
   Status,
   User,
@@ -20,6 +28,8 @@ type ListQuery = { limit?: number; offset?: number; sort?: string; order?: 'asc'
 export type PostQuery = ListQuery & { status?: Status; q?: string; category_id?: string; tag?: string; slug?: string };
 export type PageQuery = ListQuery & { status?: Status; q?: string; slug?: string };
 export type CategoryQuery = ListQuery & { q?: string; slug?: string };
+export type ProductQuery = ListQuery & { status?: Status; q?: string; slug?: string };
+export type OrderQuery = { status?: OrderStatus; limit?: number; offset?: number };
 
 /** Domain-level repository over the REST API. Views talk to this, never to fetch directly. */
 export class Cms {
@@ -131,6 +141,82 @@ export class Cms {
 
   deleteCategory(id: string): Promise<void> {
     return this.api.delete(`/collections/categories/${encodeURIComponent(id)}`);
+  }
+
+  // ── products ────────────────────────────────────────────────────────────
+  listProducts(query: ProductQuery = {}): Promise<ListResponse<Product>> {
+    return this.api.get('/collections/products', query as QueryParams);
+  }
+
+  getProduct(id: string): Promise<Product> {
+    return this.api.get(`/collections/products/${encodeURIComponent(id)}`);
+  }
+
+  async findProductBySlug(slug: string): Promise<Product | null> {
+    const res = await this.listProducts({ slug, limit: 1 });
+    return res.items[0] ?? null;
+  }
+
+  createProduct(input: ProductInput): Promise<Product> {
+    return this.api.post('/collections/products', input);
+  }
+
+  updateProduct(id: string, input: Partial<ProductInput>): Promise<Product> {
+    return this.api.patch(`/collections/products/${encodeURIComponent(id)}`, input);
+  }
+
+  deleteProduct(id: string): Promise<void> {
+    return this.api.delete(`/collections/products/${encodeURIComponent(id)}`);
+  }
+
+  /** Uploads a paid product file to the private bucket and returns its storage reference. */
+  uploadProductFile(file: File): Promise<ProductFile> {
+    return this.api.upload<ProductFile>('/products/file', file, {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(file.name),
+    });
+  }
+
+  // ── crypto addresses ────────────────────────────────────────────────────
+  listAddresses(query: ListQuery = {}): Promise<ListResponse<CryptoAddress>> {
+    return this.api.get('/collections/crypto_addresses', query as QueryParams);
+  }
+
+  getAddress(id: string): Promise<CryptoAddress> {
+    return this.api.get(`/collections/crypto_addresses/${encodeURIComponent(id)}`);
+  }
+
+  createAddress(input: CryptoAddressInput): Promise<CryptoAddress> {
+    return this.api.post('/collections/crypto_addresses', input);
+  }
+
+  updateAddress(id: string, input: Partial<CryptoAddressInput>): Promise<CryptoAddress> {
+    return this.api.patch(`/collections/crypto_addresses/${encodeURIComponent(id)}`, input);
+  }
+
+  deleteAddress(id: string): Promise<void> {
+    return this.api.delete(`/collections/crypto_addresses/${encodeURIComponent(id)}`);
+  }
+
+  // ── orders ──────────────────────────────────────────────────────────────
+  createOrder(input: OrderInput): Promise<Order> {
+    return this.api.post('/orders', input);
+  }
+
+  getOrder(token: string): Promise<Order> {
+    return this.api.get(`/orders/${encodeURIComponent(token)}`);
+  }
+
+  listOrders(query: OrderQuery = {}): Promise<ListResponse<Order>> {
+    return this.api.get('/orders', query as QueryParams);
+  }
+
+  updateOrder(id: string, input: { status?: OrderStatus; tx_hash?: string }): Promise<Order> {
+    return this.api.patch(`/orders/${encodeURIComponent(id)}`, input);
+  }
+
+  orderDownloadUrl(token: string): string {
+    return `${this.api.baseUrl}/orders/${encodeURIComponent(token)}/download`;
   }
 
   // ── media ───────────────────────────────────────────────────────────────

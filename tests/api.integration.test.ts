@@ -13,7 +13,7 @@ import { normalizeConnectionString, type Db } from '../server/src/db.ts';
 import { migrate } from '../server/src/migrate.ts';
 import { createMediaProcessor } from '../server/src/media-processor.ts';
 import type { MediaStore } from '../server/src/media-store.ts';
-import type { MediaItem, PostInput } from '../src/types.ts';
+import type { CryptoAddressInput, MediaItem, Order, PostInput, ProductFile, ProductInput } from '../src/types.ts';
 
 try {
   process.loadEnvFile('.env');
@@ -49,6 +49,21 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     },
     url(key) {
       return `https://files.test/${key}`;
+    },
+  };
+  const productFiles = new Map<string, Uint8Array>();
+  const fileStore: MediaStore = {
+    async put(key, body) {
+      productFiles.set(key, body);
+    },
+    async get(key) {
+      return productFiles.get(key) ?? null;
+    },
+    async delete(key) {
+      productFiles.delete(key);
+    },
+    url(key) {
+      throw new Error(`private product file must not expose a public URL: ${key}`);
     },
   };
 
@@ -97,7 +112,7 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
     const db: Db = {
       query: <R extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) => client.query<R>(text, params),
     };
-    const app = createApp({ db, jwtSecret: JWT_SECRET, tokenTtlSeconds: 3600, mediaStore });
+    const app = createApp({ db, jwtSecret: JWT_SECRET, tokenTtlSeconds: 3600, mediaStore, fileStore });
     processor = createMediaProcessor({ db, store: mediaStore, bucket: 'media' });
     server = createServer(toNodeHandler(app));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -396,5 +411,147 @@ describe.skipIf(!DATABASE_URI)('CMS API integration (PostgreSQL, isolated schema
 
     await admin.deletePost(postId);
     expect((await admin.listPosts()).total).toBe(1);
+  });
+
+  it('sells products with per-order random BTC/TRX/ETH addresses and paid-only downloads', async () => {
+    const productInput = (overrides: Partial<ProductInput> = {}): ProductInput => ({
+      title: 'محصول آزمایشی',
+      slug: 'test-product',
+      description: 'توضیح محصول',
+      price: '0.005',
+      currency: 'BTC',
+      image: '',
+      file_key: '',
+      file_name: '',
+      file_content_type: 'application/octet-stream',
+      status: 'draft',
+      ...overrides,
+    });
+    const addressInput = (overrides: Partial<CryptoAddressInput> = {}): CryptoAddressInput => ({
+      currency: 'BTC',
+      address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+      label: 'main',
+      active: true,
+      ...overrides,
+    });
+
+    await expect(anon().createAddress(addressInput())).rejects.toMatchObject({ status: 401 });
+    await expect(admin.createAddress(addressInput({ address: 'not-an-address' }))).rejects.toMatchObject({
+      status: 422,
+      fields: { address: expect.any(String) },
+    });
+    await expect(admin.createProduct(productInput({ price: '0' }))).rejects.toMatchObject({
+      status: 422,
+      fields: { price: expect.any(String) },
+    });
+    await expect(admin.createProduct(productInput({ status: 'published' }))).rejects.toMatchObject({
+      status: 422,
+      fields: { file_key: expect.any(String) },
+    });
+
+    const draft = await admin.createProduct(productInput());
+    expect(await anon().findProductBySlug('test-product')).toBeNull();
+
+    const bytes = new TextEncoder().encode('%PDF-1.4 test download');
+    await expect(
+      anon().api.upload('/products/file', new Blob([bytes], { type: 'application/pdf' }), {
+        'Content-Type': 'application/pdf',
+        'X-File-Name': encodeURIComponent('راهنما.pdf'),
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+    const uploaded = await admin.api.upload<ProductFile>(
+      '/products/file',
+      new Blob([bytes], { type: 'application/pdf' }),
+      { 'Content-Type': 'application/pdf', 'X-File-Name': encodeURIComponent('راهنما.pdf') },
+    );
+    expect(uploaded.file_key.startsWith('product-files/')).toBe(true);
+    expect(uploaded.file_name).toBe('راهنما.pdf');
+    expect(productFiles.get(uploaded.file_key)?.byteLength).toBe(bytes.byteLength);
+
+    const published = await admin.updateProduct(draft.id, {
+      ...productInput({ status: 'published' }),
+      file_key: uploaded.file_key,
+      file_name: uploaded.file_name,
+      file_content_type: uploaded.file_content_type,
+    });
+    expect(published.status).toBe('published');
+    const publicProduct = await anon().findProductBySlug('test-product');
+    expect(publicProduct?.id).toBe(draft.id);
+    expect((publicProduct as unknown as Record<string, unknown>).file_key).toBeUndefined();
+
+    // Customer cannot order without an active address of the product's currency.
+    await expect(
+      anon().createOrder({ product_id: draft.id, customer_name: 'Ali', customer_email: 'ali@example.com' }),
+    ).rejects.toMatchObject({ status: 422, code: 'no_payment_address' });
+    await expect(
+      anon().createOrder({ product_id: draft.id, customer_name: '', customer_email: 'bad' }),
+    ).rejects.toMatchObject({ status: 422, fields: { customer_name: expect.any(String), customer_email: expect.any(String) } });
+
+    const btcA = await admin.createAddress(addressInput());
+    await expect(admin.createAddress(addressInput())).rejects.toMatchObject({ status: 409, code: 'address_exists' });
+    const btcB = await admin.createAddress(addressInput({ address: '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2', label: 'backup' }));
+    await admin.createAddress(addressInput({ address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', label: 'off', active: false }));
+    const trx = await admin.createAddress(addressInput({ currency: 'TRX', address: 'TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE' }));
+    await expect(anon().listAddresses()).rejects.toMatchObject({ status: 401 });
+
+    // Each order picks one random active address for its own currency.
+    const orders: Order[] = [];
+    for (let i = 0; i < 24; i++) {
+      orders.push(
+        await anon().createOrder({ product_id: draft.id, customer_name: 'Ali', customer_email: 'ali@example.com' }),
+      );
+    }
+    expect(new Set(orders.map((o) => o.address))).toEqual(new Set([btcA.address, btcB.address]));
+    expect(orders.every((o) => o.currency === 'BTC' && o.amount === '0.005' && o.status === 'pending')).toBe(true);
+    expect(orders.some((o) => o.token.length === 48)).toBe(true);
+    expect((orders[0] as unknown as Record<string, unknown>).file_key).toBeUndefined();
+
+    // Different currency gets only that currency's address.
+    const ethProduct = await admin.createProduct(
+      productInput({ slug: 'eth-product', currency: 'ETH', status: 'published', file_key: uploaded.file_key, file_name: uploaded.file_name }),
+    );
+    await expect(
+      anon().createOrder({ product_id: ethProduct.id, customer_name: 'Ali', customer_email: 'ali@example.com' }),
+    ).rejects.toMatchObject({ status: 422, code: 'no_payment_address' });
+    await admin.createAddress(addressInput({ currency: 'ETH', address: '0x52908400098527886E0F7030069857D2E4169EE7' }));
+    const ethOrder = await anon().createOrder({
+      product_id: ethProduct.id,
+      customer_name: 'Sara',
+      customer_email: 'sara@example.com',
+    });
+    expect(ethOrder.address).toBe('0x52908400098527886E0F7030069857D2E4169EE7');
+    expect(ethOrder.address).not.toBe(trx.address);
+
+    // Download stays locked until an admin confirms payment.
+    const token = orders[0].token;
+    expect((await anon().getOrder(token)).status).toBe('pending');
+    const locked = await fetch(`${baseUrl}/orders/${token}/download`);
+    expect(locked.status).toBe(403);
+    expect((await locked.json()).code).toBe('payment_required');
+    expect((await fetch(`${baseUrl}/orders/${token}`)).headers.get('cache-control')).toBe('no-store');
+
+    await expect(anon().updateOrder(orders[0].id, { status: 'paid' })).rejects.toMatchObject({ status: 401 });
+    const paid = await admin.updateOrder(orders[0].id, { status: 'paid', tx_hash: '0xabc123' });
+    expect(paid.status).toBe('paid');
+    expect(paid.paid_at).toBeTruthy();
+    expect(paid.tx_hash).toBe('0xabc123');
+    expect((await anon().getOrder(token)).status).toBe('paid');
+
+    const download = await fetch(`${baseUrl}/orders/${token}/download`);
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-type')).toBe('application/pdf');
+    expect(download.headers.get('content-disposition')).toContain("filename*=UTF-8''%D8%B1%D8%A7%D9%87%D9%86%D9%85%D8%A7.pdf");
+    expect(download.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+
+    // Admin order list is protected and filterable.
+    await expect(anon().listOrders()).rejects.toMatchObject({ status: 401 });
+    const paidList = await admin.listOrders({ status: 'paid' });
+    expect(paidList.items.some((o) => o.id === orders[0].id)).toBe(true);
+    expect(paidList.items.every((o) => o.status === 'paid')).toBe(true);
+
+    // Deleting the product keeps existing paid orders downloadable.
+    await admin.deleteProduct(draft.id);
+    expect((await fetch(`${baseUrl}/orders/${token}/download`)).status).toBe(200);
   });
 });

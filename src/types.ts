@@ -108,4 +108,87 @@ export interface CategoryInput {
   description: string;
 }
 
-export type CollectionName = 'posts' | 'pages' | 'categories';
+export type Currency = 'BTC' | 'TRX' | 'ETH';
+export const CURRENCIES = ['BTC', 'TRX', 'ETH'] as const;
+export type OrderStatus = 'pending' | 'paid';
+
+export interface Product {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  price: string;
+  currency: Currency;
+  image: string;
+  file_key: string;
+  file_name: string;
+  file_content_type: string;
+  status: Status;
+  created_at: string;
+  updated_at: string;
+  published_at: string | null;
+}
+
+export interface ProductInput {
+  title: string;
+  slug: string;
+  description: string;
+  price: string;
+  currency: Currency;
+  image: string;
+  file_key: string;
+  file_name: string;
+  file_content_type: string;
+  status: Status;
+}
+
+export interface ProductFile {
+  file_key: string;
+  file_name: string;
+  file_content_type: string;
+  size_bytes: number;
+}
+
+export interface CryptoAddress {
+  id: string;
+  currency: Currency;
+  address: string;
+  label: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CryptoAddressInput {
+  currency: Currency;
+  address: string;
+  label: string;
+  active: boolean;
+}
+
+export interface Order {
+  id: string;
+  token: string;
+  product_id: string | null;
+  product_title: string;
+  product_slug: string;
+  amount: string;
+  currency: Currency;
+  address: string;
+  customer_name: string;
+  customer_email: string;
+  status: OrderStatus;
+  tx_hash: string;
+  file_name: string;
+  created_at: string;
+  updated_at: string;
+  paid_at: string | null;
+}
+
+export interface OrderInput {
+  product_id: string;
+  customer_name: string;
+  customer_email: string;
+}
+
+export type CollectionName = 'posts' | 'pages' | 'categories' | 'products';

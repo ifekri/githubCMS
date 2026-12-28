@@ -1,10 +1,13 @@
 import type { Db } from './db.ts';
 import { signToken, verifyPassword, verifyToken, type TokenPayload } from './auth.ts';
 import { m, requestLang } from './messages.ts';
+import { contentDisposition, CURRENCIES, isValidAddress, isValidAmount } from './shop.ts';
 import {
   MEDIA_COLUMNS,
   MEDIA_ORIGINALS_PREFIX,
+  MAX_PRODUCT_FILE_BYTES,
   MAX_UPLOAD_BYTES,
+  PRODUCT_FILES_PREFIX,
   type MediaStore,
 } from './media-store.ts';
 
@@ -15,6 +18,8 @@ export interface AppOptions {
   tokenTtlSeconds?: number;
   /** Object storage for `/media`; upload endpoints return 503 when omitted. */
   mediaStore?: MediaStore;
+  /** Private object storage for paid product files; product file endpoints return 503 when omitted. */
+  fileStore?: MediaStore;
 }
 
 export type WebHandler = (request: Request) => Promise<Response>;
@@ -43,16 +48,36 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/avif': 'avif',
 };
 
+const ORDER_COLUMNS = 'id, token, product_id, product_title, product_slug, amount, currency, address, customer_name, customer_email, status, tx_hash, file_name, created_at, updated_at, paid_at';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ORDER_TOKEN_RE = /^[a-f0-9]{48}$/;
+
+function randomOrderToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 type FieldSpec =
   | { type: 'string'; max: number; required?: boolean; default?: string; trim?: boolean; slug?: boolean; url?: boolean; absoluteUrl?: boolean }
   | { type: 'enum'; values: readonly string[]; required?: boolean; default?: string }
+  | { type: 'boolean'; default?: boolean }
   | { type: 'uuid' }
   | { type: 'string[]'; maxItems: number; maxLen: number };
+
+type FieldValidator = (
+  data: Record<string, unknown>,
+  existing: Record<string, unknown> | null,
+  lang: Lang,
+) => void;
 
 interface CollectionDef {
   table: string;
   /** Has a status column: anonymous reads only see published rows. */
   publicStatus?: boolean;
+  /** Every operation (including reads) requires an authenticated user. */
+  adminOnly?: boolean;
+  /** Fields removed from anonymous responses (e.g. private storage keys). */
+  privateFields?: string[];
   /** Sets author_id from the authenticated user on create. */
   author?: boolean;
   /** Supports `?tag=` exact tag filtering. */
@@ -60,6 +85,11 @@ interface CollectionDef {
   search: string[];
   sort: string[];
   fields: Record<string, FieldSpec>;
+  validate?: FieldValidator;
+}
+
+function validationError(lang: Lang, field: string, message: string): HttpError {
+  return new HttpError(422, 'validation_failed', m(lang, 'validationFailed'), { [field]: message });
 }
 
 const COLLECTIONS: Record<string, CollectionDef> = {
@@ -101,6 +131,57 @@ const COLLECTIONS: Record<string, CollectionDef> = {
       name: { type: 'string', max: 100, required: true },
       slug: { type: 'string', max: 100, required: true, slug: true },
       description: { type: 'string', max: 500, default: '' },
+    },
+  },
+  products: {
+    table: 'products',
+    publicStatus: true,
+    privateFields: ['file_key'],
+    search: ['title', 'description'],
+    sort: ['created_at', 'updated_at', 'published_at', 'title'],
+    fields: {
+      title: { type: 'string', max: 200, required: true },
+      slug: { type: 'string', max: 200, required: true, slug: true },
+      description: { type: 'string', max: 20_000, trim: false, default: '' },
+      price: { type: 'string', max: 40, required: true },
+      currency: { type: 'enum', values: CURRENCIES, default: 'BTC' },
+      image: { type: 'string', max: 2000, default: '', url: true },
+      file_key: { type: 'string', max: 300, default: '' },
+      file_name: { type: 'string', max: 200, default: '' },
+      file_content_type: { type: 'string', max: 100, default: 'application/octet-stream' },
+      status: { type: 'enum', values: ['draft', 'published'], default: 'draft' },
+    },
+    validate(data, existing, lang) {
+      const merged = { ...(existing ?? {}), ...data };
+      if ('price' in data) {
+        const price = String(data.price);
+        if (!/^\d+(\.\d+)?$/.test(price)) throw validationError(lang, 'price', m(lang, 'invalidDecimal'));
+        if (!isValidAmount(price)) throw validationError(lang, 'price', m(lang, 'positiveAmount'));
+      }
+      if (merged.status === 'published' && !merged.file_key) {
+        throw validationError(lang, 'file_key', m(lang, 'fileRequiredToPublish'));
+      }
+    },
+  },
+  crypto_addresses: {
+    table: 'crypto_addresses',
+    adminOnly: true,
+    search: ['address', 'label'],
+    sort: ['created_at', 'updated_at', 'currency'],
+    fields: {
+      currency: { type: 'enum', values: CURRENCIES, required: true },
+      address: { type: 'string', max: 120, required: true },
+      label: { type: 'string', max: 100, default: '' },
+      active: { type: 'boolean', default: true },
+    },
+    validate(data, existing, lang) {
+      if ('address' in data || 'currency' in data) {
+        const merged = { ...(existing ?? {}), ...data };
+        const currency = String(merged.currency);
+        if (!isValidAddress(currency, String(merged.address))) {
+          throw validationError(lang, 'address', m(lang, 'invalidAddress', { currency }));
+        }
+      }
     },
   },
 };
@@ -159,6 +240,11 @@ function validateFields(specs: Record<string, FieldSpec>, body: unknown, partial
       case 'uuid': {
         if (value === null || value === '') { out[key] = null; break; }
         if (typeof value !== 'string' || !UUID_RE.test(value)) { fields[key] = m(lang, 'invalidId'); break; }
+        out[key] = value;
+        break;
+      }
+      case 'boolean': {
+        if (typeof value !== 'boolean') { fields[key] = m(lang, 'mustBeBoolean'); break; }
         out[key] = value;
         break;
       }
@@ -230,8 +316,12 @@ function handleError(err: unknown, lang: Lang): Response {
   if (err instanceof HttpError) {
     return send(err.status, { error: err.message, code: err.code, ...(err.fields ? { fields: err.fields } : {}) });
   }
-  const pgErr = err as { code?: string };
+  const pgErr = err as { code?: string; constraint?: string };
   if (pgErr?.code === '23505') {
+    if (pgErr.constraint?.startsWith('crypto_addresses')) {
+      const message = m(lang, 'addressExists');
+      return send(409, { error: message, code: 'address_exists', fields: { address: message } });
+    }
     return send(409, { error: m(lang, 'slugTaken'), code: 'slug_taken' });
   }
   if (pgErr?.code === '23503') {
@@ -262,6 +352,7 @@ function corsHeaders(origin: string): Record<string, string> {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept-Language, X-File-Name',
+    'Access-Control-Expose-Headers': 'Content-Disposition',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -279,7 +370,7 @@ function safeFileName(raw: string | null): string {
 }
 
 export function createApp(opts: AppOptions): WebHandler {
-  const { db, jwtSecret, mediaStore } = opts;
+  const { db, jwtSecret, mediaStore, fileStore } = opts;
   const ttl = opts.tokenTtlSeconds ?? 7 * 24 * 3600;
   const corsOrigin = opts.corsOrigin ?? '*';
 
@@ -294,7 +385,15 @@ export function createApp(opts: AppOptions): WebHandler {
     return user;
   }
 
+  function publicRow(def: CollectionDef, row: unknown, user: TokenPayload | null): unknown {
+    if (user || !def.privateFields?.length) return row;
+    const copy = { ...(row as Record<string, unknown>) };
+    for (const field of def.privateFields) delete copy[field];
+    return copy;
+  }
+
   async function listCollection(def: CollectionDef, url: URL, user: TokenPayload | null, lang: Lang) {
+    if (def.adminOnly) requireUser(user, lang);
     const params: unknown[] = [];
     const where: string[] = [];
     const add = (sql: (n: number) => string, value: unknown): void => {
@@ -344,21 +443,23 @@ export function createApp(opts: AppOptions): WebHandler {
       `SELECT * FROM ${def.table} ${whereSql} ORDER BY ${sortParam} ${order}, id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset],
     );
-    return { items: listResult.rows, total: countResult.rows[0].total, limit, offset };
+    return { items: listResult.rows.map((row) => publicRow(def, row, user)), total: countResult.rows[0].total, limit, offset };
   }
 
   async function getOne(def: CollectionDef, idRaw: string, user: TokenPayload | null, lang: Lang) {
+    if (def.adminOnly) requireUser(user, lang);
     const id = parseId(idRaw, lang);
     const { rows } = await db.query(`SELECT * FROM ${def.table} WHERE id = $1`, [id]);
     const row = rows[0] as Record<string, unknown> | undefined;
     if (!row) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
     if (!user && def.publicStatus && row.status !== 'published') throw new HttpError(404, 'not_found', m(lang, 'notFound'));
-    return row;
+    return publicRow(def, row, user) as Record<string, unknown>;
   }
 
   async function createOne(def: CollectionDef, request: Request, user: TokenPayload | null, lang: Lang) {
     const u = requireUser(user, lang);
     const data = validateFields(def.fields, await readJson(request, lang), false, lang);
+    def.validate?.(data, null, lang);
     if (def.author) data.author_id = u.sub;
     if (def.publicStatus) data.published_at = data.status === 'published' ? new Date().toISOString() : null;
     const keys = Object.keys(data);
@@ -372,6 +473,7 @@ export function createApp(opts: AppOptions): WebHandler {
     const existing = await getOne(def, idRaw, u, lang);
     const data = validateFields(def.fields, await readJson(request, lang), true, lang);
     if (Object.keys(data).length === 0) throw new HttpError(422, 'validation_failed', m(lang, 'nothingToUpdate'));
+    def.validate?.(data, existing, lang);
     if (def.publicStatus && (data.status ?? existing.status) === 'published' && !existing.published_at) {
       data.published_at = new Date().toISOString();
     }
@@ -465,6 +567,182 @@ export function createApp(opts: AppOptions): WebHandler {
     await db.query('DELETE FROM media WHERE id = $1', [id]);
   }
 
+  // ── shop: product files, orders, downloads ───────────────────────────────
+
+  async function uploadProductFile(request: Request, user: TokenPayload | null, lang: Lang) {
+    requireUser(user, lang);
+    if (!fileStore) throw new HttpError(503, 'file_unavailable', m(lang, 'fileUnavailable'));
+    const contentType = ((request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() || 'application/octet-stream').slice(0, 100);
+    const bytes = await readBytes(request, MAX_PRODUCT_FILE_BYTES, m(lang, 'fileTooLarge'));
+    if (!bytes.byteLength) throw validationError(lang, 'file', m(lang, 'emptyFile'));
+
+    const name = safeFileName(request.headers.get('x-file-name')) || 'download.bin';
+    const key = `${PRODUCT_FILES_PREFIX}${crypto.randomUUID()}`;
+    try {
+      await fileStore.put(key, bytes, contentType, 'private, max-age=0');
+    } catch (err) {
+      console.error('[api] product file upload failed:', err);
+      throw new HttpError(502, 'storage_error', m(lang, 'fileStoreFailed'));
+    }
+    return { file_key: key, file_name: name, file_content_type: contentType, size_bytes: bytes.byteLength };
+  }
+
+  async function createOrder(request: Request, lang: Lang) {
+    const body = await readJson(request, lang);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid_body', m(lang, 'invalidBody'));
+    const input = body as Record<string, unknown>;
+    const fields: Record<string, string> = {};
+    const productId = typeof input.product_id === 'string' ? input.product_id.trim() : '';
+    if (!productId) fields.product_id = m(lang, 'required');
+    else if (!UUID_RE.test(productId)) fields.product_id = m(lang, 'invalidId');
+    const customerName = typeof input.customer_name === 'string' ? input.customer_name.trim() : '';
+    if (!customerName) fields.customer_name = m(lang, 'required');
+    else if (customerName.length > 100) fields.customer_name = m(lang, 'maxChars', { max: 100 });
+    const customerEmail = typeof input.customer_email === 'string' ? input.customer_email.trim().toLowerCase() : '';
+    if (!customerEmail) fields.customer_email = m(lang, 'required');
+    else if (customerEmail.length > 200) fields.customer_email = m(lang, 'maxChars', { max: 200 });
+    else if (!EMAIL_RE.test(customerEmail)) fields.customer_email = m(lang, 'invalidEmail');
+    if (Object.keys(fields).length) throw new HttpError(422, 'validation_failed', m(lang, 'validationFailed'), fields);
+
+    const { rows: productRows } = await db.query(
+      `SELECT id, title, slug, price, currency, file_key, file_name, file_content_type FROM products WHERE id = $1 AND status = 'published'`,
+      [productId],
+    );
+    const product = productRows[0] as
+      | { id: string; title: string; slug: string; price: string; currency: string; file_key: string; file_name: string; file_content_type: string }
+      | undefined;
+    if (!product) throw new HttpError(404, 'not_found', m(lang, 'productNotFound'));
+    if (!product.file_key) throw new HttpError(422, 'product_unavailable', m(lang, 'productUnavailable'));
+
+    // Each order gets one random active address for the product's currency.
+    const { rows: addressRows } = await db.query<{ address: string }>(
+      'SELECT address FROM crypto_addresses WHERE currency = $1 AND active = true ORDER BY random() LIMIT 1',
+      [product.currency],
+    );
+    const address = addressRows[0]?.address;
+    if (!address) throw new HttpError(422, 'no_payment_address', m(lang, 'noAddress', { currency: product.currency }));
+
+    const token = randomOrderToken();
+    const { rows } = await db.query(
+      `INSERT INTO orders (token, product_id, product_title, product_slug, amount, currency, address, customer_name, customer_email, file_key, file_name, file_content_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING ${ORDER_COLUMNS}`,
+      [
+        token,
+        product.id,
+        product.title,
+        product.slug,
+        product.price,
+        product.currency,
+        address,
+        customerName,
+        customerEmail,
+        product.file_key,
+        product.file_name,
+        product.file_content_type,
+      ],
+    );
+    return rows[0];
+  }
+
+  async function getOrderByToken(tokenRaw: string, lang: Lang) {
+    if (!ORDER_TOKEN_RE.test(tokenRaw)) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
+    const { rows } = await db.query(`SELECT ${ORDER_COLUMNS} FROM orders WHERE token = $1`, [tokenRaw]);
+    if (!rows[0]) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
+    return rows[0];
+  }
+
+  async function listOrders(url: URL, user: TokenPayload | null, lang: Lang) {
+    requireUser(user, lang);
+    const params: unknown[] = [];
+    const where: string[] = [];
+    const status = url.searchParams.get('status');
+    if (status) {
+      if (status !== 'pending' && status !== 'paid') throw new HttpError(400, 'invalid_query', m(lang, 'invalidStatus'));
+      params.push(status);
+      where.push(`status = $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const { limit, offset } = parseListParams(url);
+    const countResult = await db.query<{ total: number }>(`SELECT count(*)::int AS total FROM orders ${whereSql}`, params);
+    const listResult = await db.query(
+      `SELECT ${ORDER_COLUMNS} FROM orders ${whereSql} ORDER BY created_at DESC, id ASC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset],
+    );
+    return { items: listResult.rows, total: countResult.rows[0].total, limit, offset };
+  }
+
+  async function updateOrder(idRaw: string, request: Request, user: TokenPayload | null, lang: Lang) {
+    requireUser(user, lang);
+    const id = parseId(idRaw, lang);
+    const body = await readJson(request, lang);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'invalid_body', m(lang, 'invalidBody'));
+    const input = body as Record<string, unknown>;
+    const fields: Record<string, string> = {};
+    let status: 'pending' | 'paid' | undefined;
+    if (input.status !== undefined) {
+      if (input.status !== 'pending' && input.status !== 'paid') {
+        fields.status = m(lang, 'invalidEnum', { values: 'pending, paid' });
+      } else {
+        status = input.status;
+      }
+    }
+    let txHash: string | undefined;
+    if (input.tx_hash !== undefined) {
+      if (typeof input.tx_hash !== 'string') fields.tx_hash = m(lang, 'mustBeText');
+      else if (input.tx_hash.trim().length > 200) fields.tx_hash = m(lang, 'maxChars', { max: 200 });
+      else txHash = input.tx_hash.trim();
+    }
+    if (Object.keys(fields).length) throw new HttpError(422, 'validation_failed', m(lang, 'validationFailed'), fields);
+    if (status === undefined && txHash === undefined) throw new HttpError(422, 'validation_failed', m(lang, 'nothingToUpdate'));
+
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (status !== undefined) {
+      params.push(status);
+      sets.push(`status = $${params.length}`);
+      sets.push(status === 'paid' ? 'paid_at = COALESCE(paid_at, now())' : 'paid_at = NULL');
+    }
+    if (txHash !== undefined) {
+      params.push(txHash);
+      sets.push(`tx_hash = $${params.length}`);
+    }
+    sets.push('updated_at = now()');
+    params.push(id);
+    const { rows } = await db.query(
+      `UPDATE orders SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING ${ORDER_COLUMNS}`,
+      params,
+    );
+    if (!rows[0]) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
+    return rows[0];
+  }
+
+  async function downloadOrder(token: string, lang: Lang): Promise<Response> {
+    if (!ORDER_TOKEN_RE.test(token)) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
+    const { rows } = await db.query<{ status: string; file_key: string; file_name: string; file_content_type: string }>(
+      'SELECT status, file_key, file_name, file_content_type FROM orders WHERE token = $1',
+      [token],
+    );
+    const order = rows[0];
+    if (!order) throw new HttpError(404, 'not_found', m(lang, 'notFound'));
+    if (order.status !== 'paid') throw new HttpError(403, 'payment_required', m(lang, 'paymentRequired'));
+    if (!order.file_key) throw new HttpError(404, 'not_found', m(lang, 'productUnavailable'));
+    if (!fileStore) throw new HttpError(503, 'file_unavailable', m(lang, 'fileUnavailable'));
+    const bytes = await fileStore.get(order.file_key);
+    if (!bytes) throw new HttpError(404, 'not_found', m(lang, 'productUnavailable'));
+    const body = new Uint8Array(bytes);
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': order.file_content_type || 'application/octet-stream',
+        'Content-Disposition': contentDisposition(order.file_name || 'download'),
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
   async function route(request: Request, method: string, lang: Lang): Promise<Response> {
     const url = new URL(request.url);
     const seg = url.pathname.split('/').filter(Boolean).map((s) => {
@@ -514,6 +792,25 @@ export function createApp(opts: AppOptions): WebHandler {
         }
       }
       if (['GET', 'POST', 'DELETE'].includes(method)) throw new HttpError(405, 'method_not_allowed', m(lang, 'methodNotAllowed'));
+      throw new HttpError(404, 'not_found', m(lang, 'pathNotFound'));
+    }
+
+    if (seg[0] === 'products' && seg.length === 2 && seg[1] === 'file') {
+      if (method === 'POST') return send(201, await uploadProductFile(request, user, lang));
+      throw new HttpError(405, 'method_not_allowed', m(lang, 'methodNotAllowed'));
+    }
+
+    if (seg[0] === 'orders') {
+      if (seg.length === 1) {
+        if (method === 'GET') return send(200, await listOrders(url, user, lang));
+        if (method === 'POST') return send(201, await createOrder(request, lang));
+      } else if (seg.length === 2) {
+        if (method === 'GET') return send(200, await getOrderByToken(seg[1], lang));
+        if (method === 'PATCH') return send(200, await updateOrder(seg[1], request, user, lang));
+      } else if (seg.length === 3 && seg[2] === 'download' && method === 'GET') {
+        return downloadOrder(seg[1], lang);
+      }
+      if (['GET', 'POST', 'PATCH'].includes(method)) throw new HttpError(405, 'method_not_allowed', m(lang, 'methodNotAllowed'));
       throw new HttpError(404, 'not_found', m(lang, 'pathNotFound'));
     }
 

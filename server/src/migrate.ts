@@ -91,6 +91,59 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS og_image text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS keywords text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS google_verification text NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS bing_verification text NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS products (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  slug text NOT NULL UNIQUE,
+  description text NOT NULL DEFAULT '',
+  price text NOT NULL DEFAULT '0' CHECK (price ~ '^[0-9]+(\.[0-9]+)?$'),
+  currency text NOT NULL DEFAULT 'BTC' CHECK (currency IN ('BTC', 'TRX', 'ETH')),
+  image text NOT NULL DEFAULT '',
+  file_key text NOT NULL DEFAULT '',
+  file_name text NOT NULL DEFAULT '',
+  file_content_type text NOT NULL DEFAULT 'application/octet-stream',
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  published_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS products_status_published_at_idx ON products (status, published_at DESC);
+
+CREATE TABLE IF NOT EXISTS crypto_addresses (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  currency text NOT NULL CHECK (currency IN ('BTC', 'TRX', 'ETH')),
+  address text NOT NULL,
+  label text NOT NULL DEFAULT '',
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (currency, address)
+);
+CREATE INDEX IF NOT EXISTS crypto_addresses_currency_idx ON crypto_addresses (currency, active);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token text NOT NULL UNIQUE,
+  product_id uuid REFERENCES products(id) ON DELETE SET NULL,
+  product_title text NOT NULL,
+  product_slug text NOT NULL DEFAULT '',
+  amount text NOT NULL DEFAULT '0',
+  currency text NOT NULL CHECK (currency IN ('BTC', 'TRX', 'ETH')),
+  address text NOT NULL,
+  customer_name text NOT NULL DEFAULT '',
+  customer_email text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+  tx_hash text NOT NULL DEFAULT '',
+  file_key text NOT NULL DEFAULT '',
+  file_name text NOT NULL DEFAULT '',
+  file_content_type text NOT NULL DEFAULT 'application/octet-stream',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  paid_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS orders_created_at_idx ON orders (created_at DESC);
+CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
 `;
 
 export interface MigrateOptions {

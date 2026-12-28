@@ -1,9 +1,13 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 export const MEDIA_BUCKET = 'media';
+/** Private bucket for paid product files; never exposed as public URLs. */
+export const FILES_BUCKET = 'files';
+export const PRODUCT_FILES_PREFIX = 'product-files/';
 export const MEDIA_ORIGINALS_PREFIX = 'originals/';
 export const MEDIA_PREFIX = 'media/';
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_PRODUCT_FILE_BYTES = 25 * 1024 * 1024;
 
 /** Public columns returned by the `/media` endpoints. */
 export const MEDIA_COLUMNS = 'id, filename, alt, status, content_type, size_bytes, width, height, url, error, created_at, updated_at';

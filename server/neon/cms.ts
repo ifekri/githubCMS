@@ -4,7 +4,7 @@ import { parseEnv } from '@neon/env';
 import config from '../../neon.ts';
 import { createApp } from '../src/app.ts';
 import { normalizeConnectionString } from '../src/db.ts';
-import { MEDIA_BUCKET, createS3MediaStore } from '../src/media-store.ts';
+import { FILES_BUCKET, MEDIA_BUCKET, createS3MediaStore } from '../src/media-store.ts';
 
 // Module scope: one pool per isolate, reused across requests.
 const env = parseEnv(config, 'cms');
@@ -20,11 +20,13 @@ pool.on('error', (err) => console.error('[db] idle client error:', err.message))
 attachDatabasePool(pool);
 
 const mediaStore = createS3MediaStore({ bucket: MEDIA_BUCKET, ...env.storage });
+const fileStore = createS3MediaStore({ bucket: FILES_BUCKET, ...env.storage });
 const app = createApp({
   db: pool,
   jwtSecret: env.function.JWT_SECRET,
   corsOrigin: env.function.CORS_ORIGIN ?? '*',
   mediaStore,
+  fileStore,
 });
 
 export default app;

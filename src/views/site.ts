@@ -1,13 +1,15 @@
 import type { AppContext } from '../context.ts';
+import { ApiError } from '../lib/api.ts';
 import { copyText } from '../lib/clipboard.ts';
 import { formatDate, formatNumber, readingTime, stripMarkdown, truncate } from '../lib/format.ts';
+import { bindSubmit, fieldValue } from '../lib/forms.ts';
 import { html, raw, setHtml, type SafeHtml } from '../lib/html.ts';
 import { langOf, localeOf, translator, type Translator } from '../lib/i18n.ts';
-import { renderMarkdownWithToc, type TocItem } from '../lib/markdown.ts';
+import { renderMarkdown, renderMarkdownWithToc, type TocItem } from '../lib/markdown.ts';
 import { buildPath, routeWithQuery, type ParsedRoute } from '../lib/router.ts';
 import { absoluteUrl, resolveSiteUrl, type SeoMeta } from '../lib/seo.ts';
 import { toast } from '../lib/toast.ts';
-import type { Category, Language, Page, Post } from '../types.ts';
+import type { Category, Language, Order, Page, Post, Product } from '../types.ts';
 import { paginationHtml } from './components.ts';
 
 const PER_PAGE = 6;
@@ -16,6 +18,8 @@ const postHref = (post: Pick<Post, 'slug'>): string => buildPath(`/post/${encode
 const pageHref = (page: Pick<Page, 'slug'>): string => buildPath(`/page/${encodeURIComponent(page.slug)}`);
 const categoryHref = (cat: Pick<Category, 'slug'>): string => buildPath(`/category/${encodeURIComponent(cat.slug)}`);
 const tagHref = (tag: string): string => buildPath(`/tag/${encodeURIComponent(tag)}`);
+const productHref = (product: Pick<Product, 'slug'>): string => buildPath(`/product/${encodeURIComponent(product.slug)}`);
+const formatPrice = (price: string, currency: string): string => `${price} ${currency}`;
 
 export interface SiteView {
   html: SafeHtml;
@@ -87,6 +91,7 @@ function siteLayout(
         </a>
         <nav class="site-nav" aria-label="${t('common.mainNav')}">
           <a href="${buildPath('/')}">${t('common.home')}</a>
+          <a href="${buildPath('/store')}">${t('shop.store')}</a>
           ${navPages.map((p) => html`<a href="${pageHref(p)}">${p.title}</a>`)}
         </nav>
         <div class="header-actions">
@@ -109,6 +114,7 @@ function siteLayout(
         </div>
         <nav class="footer-links" aria-label="${t('common.footerNav')}">
           <a href="${buildPath('/')}">${t('common.home')}</a>
+          <a href="${buildPath('/store')}">${t('shop.store')}</a>
           ${navPages.map((p) => html`<a href="${pageHref(p)}">${p.title}</a>`)}
           <a href="${buildPath('/rss.xml')}">${t('common.rss')}</a>
         </nav>
@@ -146,13 +152,41 @@ function bindSite(root: HTMLElement, ctx: AppContext): void {
       try {
         const url = btn.dataset.copyLink || (typeof location !== 'undefined' ? location.href : '');
         await copyText(url);
-        toast(t('common.linkCopied'));
+        toast(t(btn.dataset.copyToast === 'order' ? 'shop.orderLinkCopied' : 'common.linkCopied'));
         btn.classList.add('is-copied');
         window.setTimeout(() => btn.classList.remove('is-copied'), 1600);
       } catch {
         toast(t('common.copyFailed'), 'error');
       }
     });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-copy-text]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await copyText(btn.dataset.copyText ?? '');
+        toast(t('shop.addressCopied'));
+        btn.classList.add('is-copied');
+        window.setTimeout(() => btn.classList.remove('is-copied'), 1600);
+      } catch {
+        toast(t('common.copyFailed'), 'error');
+      }
+    });
+  });
+
+  root.querySelectorAll<HTMLFormElement>('form[data-order]').forEach((form) => {
+    bindSubmit(form, async () => {
+      const order = await ctx.cms.createOrder({
+        product_id: fieldValue(form, 'product_id').trim(),
+        customer_name: fieldValue(form, 'customer_name').trim(),
+        customer_email: fieldValue(form, 'customer_email').trim(),
+      });
+      ctx.navigate(`/order/${encodeURIComponent(order.token)}`);
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-refresh-order]').forEach((btn) => {
+    btn.addEventListener('click', () => ctx.rerender());
   });
 
   // Reading progress bar + active TOC highlight for article pages.
@@ -725,6 +759,220 @@ export async function buildTagView(ctx: AppContext, tag: string, route: ParsedRo
   return { html: siteLayout(ctx, pages.items, content), seo };
 }
 
+// ── Shop views ──────────────────────────────────────────────────────────────
+
+const productCard = (product: Product, t: Translator): SafeHtml => html`<article class="product-card">
+  <a class="product-card-media" href="${productHref(product)}" tabindex="-1" aria-hidden="true">
+    ${product.image ? html`<img src="${product.image}" alt="" loading="lazy">` : html`<span class="product-card-placeholder">${product.title.slice(0, 1)}</span>`}
+  </a>
+  <div class="product-card-body">
+    <h2 class="product-card-title"><a href="${productHref(product)}">${product.title}</a></h2>
+    ${product.description ? html`<p class="product-card-excerpt">${truncate(stripMarkdown(product.description), 140)}</p>` : ''}
+    <div class="product-card-foot">
+      <strong class="product-price">${formatPrice(product.price, product.currency)}</strong>
+      <a class="btn btn-sm btn-primary" href="${productHref(product)}">${t('shop.viewProduct')}</a>
+    </div>
+  </div>
+</article>`;
+
+export async function buildStoreView(ctx: AppContext): Promise<SiteView> {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
+  const locale = localeOf(lang);
+  const s = ctx.settings;
+  const origin = siteOrigin(ctx);
+  const [products, pages] = await Promise.all([
+    ctx.cms.listProducts({ status: 'published', limit: 100, sort: 'published_at', order: 'desc' }),
+    ctx.cms.listPages({ status: 'published', limit: 50, sort: 'title', order: 'asc' }),
+  ]);
+  const crumbs = [
+    { label: t('common.home'), href: buildPath('/'), name: t('common.home'), path: '/' },
+    { label: t('shop.store'), name: t('shop.store') },
+  ];
+  const content = html`<section class="page-head category-header">
+      ${breadcrumbsHtml(crumbs, t)}
+      <p class="eyebrow">${t('shop.storeKicker')}</p>
+      <h1>${t('shop.storeTitle')}</h1>
+      <p class="page-head-desc muted">${t('shop.storeLead')}</p>
+    </section>
+    <section class="posts-section">
+      ${
+        products.items.length
+          ? html`<div class="product-grid">${products.items.map((p) => productCard(p, t))}</div>`
+          : html`<div class="empty-state">
+              <p class="empty-title">${t('shop.emptyTitle')}</p>
+              <p class="muted">${t('shop.emptyHint')}</p>
+            </div>`
+      }
+    </section>`;
+  const description = t('shop.storeDesc', { site: s.site_title });
+  const seo: SeoMeta = {
+    title: t('shop.storeSeoTitle', { site: s.site_title }),
+    description,
+    path: '/store',
+    type: 'website',
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'CollectionPage',
+        name: t('shop.storeTitle'),
+        description,
+        url: absoluteUrl('/store', origin),
+        inLanguage: locale.htmlLang,
+        isPartOf: { '@type': 'WebSite', name: s.site_title, url: absoluteUrl('/', origin) },
+      },
+      breadcrumbJsonLd(ctx, crumbs.map((c) => ({ name: c.name, path: c.path }))),
+    ],
+  };
+  return { html: siteLayout(ctx, pages.items, content), seo };
+}
+
+export async function buildProductView(ctx: AppContext, slug: string): Promise<SiteView> {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
+  const s = ctx.settings;
+  const origin = siteOrigin(ctx);
+  const [product, pages] = await Promise.all([
+    slug ? ctx.cms.findProductBySlug(slug) : Promise.resolve(null),
+    ctx.cms.listPages({ status: 'published', limit: 50, sort: 'title', order: 'asc' }),
+  ]);
+  if (!product) return buildNotFoundView(ctx, t('shop.productNotFound'), pages.items);
+  const crumbs = [
+    { label: t('common.home'), href: buildPath('/'), name: t('common.home'), path: '/' },
+    { label: t('shop.store'), href: buildPath('/store'), name: t('shop.store'), path: '/store' },
+    { label: product.title, name: product.title },
+  ];
+  const content = html`<section class="page-head product-head">
+      ${breadcrumbsHtml(crumbs, t)}
+    </section>
+    <section class="product-detail">
+      <div class="product-media">
+        ${product.image ? html`<img src="${product.image}" alt="${product.title}">` : html`<div class="product-card-placeholder">${product.title.slice(0, 1)}</div>`}
+      </div>
+      <div class="product-info">
+        <h1>${product.title}</h1>
+        <p class="product-price product-price-lg">${formatPrice(product.price, product.currency)}</p>
+        <p class="product-badge muted">${t('shop.securePayment')} · ${t('shop.cryptoNote')}</p>
+        ${product.description ? html`<div class="prose">${raw(renderMarkdown(product.description))}</div>` : ''}
+        <form class="card checkout-form" data-order>
+          <h2>${t('shop.checkoutTitle')}</h2>
+          <p class="muted">${t('shop.checkoutHint')}</p>
+          <input type="hidden" name="product_id" value="${product.id}">
+          <div class="field">
+            <label for="customer_name">${t('shop.name')}</label>
+            <input id="customer_name" name="customer_name" type="text" autocomplete="name" required maxlength="100" placeholder="${t('shop.namePlaceholder')}">
+          </div>
+          <div class="field">
+            <label for="customer_email">${t('shop.email')}</label>
+            <input id="customer_email" name="customer_email" type="email" autocomplete="email" required maxlength="200" placeholder="${t('shop.emailPlaceholder')}">
+          </div>
+          <button class="btn btn-primary btn-block" type="submit">${t('shop.orderNow')}</button>
+        </form>
+      </div>
+    </section>`;
+  const description = t('shop.productSeoDesc', { title: product.title, site: s.site_title });
+  const seo: SeoMeta = {
+    title: `${product.title} | ${s.site_title}`,
+    description,
+    path: `/product/${encodeURIComponent(product.slug)}`,
+    type: 'website',
+    image: product.image || undefined,
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.title,
+        description: truncate(stripMarkdown(product.description), 300),
+        ...(product.image ? { image: product.image } : {}),
+        offers: {
+          '@type': 'Offer',
+          price: product.price,
+          priceCurrency: product.currency,
+          url: absoluteUrl(`/product/${encodeURIComponent(product.slug)}`, origin),
+          availability: 'https://schema.org/InStock',
+        },
+      },
+      breadcrumbJsonLd(ctx, crumbs.map((c) => ({ name: c.name, path: c.path }))),
+    ],
+  };
+  return { html: siteLayout(ctx, pages.items, content), seo };
+}
+
+export async function buildOrderView(ctx: AppContext, token: string): Promise<SiteView> {
+  const lang = langOf(ctx.settings);
+  const t = translator(lang);
+  let order: Order | null = null;
+  try {
+    order = token ? await ctx.cms.getOrder(token) : null;
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 404) throw err;
+  }
+  const pages = (await ctx.cms.listPages({ status: 'published', limit: 50, sort: 'title', order: 'asc' })).items;
+  if (!order) {
+    const body = html`<div class="empty-state not-found">
+      <h1 class="not-found-title">${t('shop.orderNotFound')}</h1>
+      <a class="btn btn-primary" href="${buildPath('/store')}">${t('shop.backToStore')}</a>
+    </div>`;
+    return {
+      html: siteLayout(ctx, pages, body),
+      seo: { title: t('shop.orderSeoTitle', { site: ctx.settings.site_title }), description: t('shop.orderNotFound'), noindex: true },
+    };
+  }
+  const paid = order.status === 'paid';
+  const crumbs = [
+    { label: t('common.home'), href: buildPath('/'), name: t('common.home'), path: '/' },
+    { label: t('shop.store'), href: buildPath('/store'), name: t('shop.store'), path: '/store' },
+    { label: t('shop.orderTitle'), name: t('shop.orderTitle') },
+  ];
+  const content = html`<section class="page-head">
+      ${breadcrumbsHtml(crumbs, t)}
+      <p class="eyebrow">${t('shop.orderTitle')}</p>
+      <h1>${order.product_title}</h1>
+    </section>
+    <section class="order-page">
+      <div class="card order-card">
+        <div class="order-head">
+          <span class="badge ${paid ? 'badge-green' : 'badge-amber'}">${paid ? t('shop.statusPaid') : t('shop.statusPending')}</span>
+          <button class="btn btn-sm btn-outline" type="button" data-refresh-order>${t('shop.refresh')}</button>
+        </div>
+        <dl class="order-facts">
+          <div><dt>${t('shop.orderRef')}</dt><dd><code>${order.token.slice(0, 12)}</code></dd></div>
+          <div><dt>${t('shop.amount')}</dt><dd><strong>${formatPrice(order.amount, order.currency)}</strong></dd></div>
+          <div><dt>${t('shop.status')}</dt><dd>${paid ? t('shop.statusPaid') : t('shop.statusPending')}</dd></div>
+        </dl>
+        <div class="payment-box">
+          <p class="field-label">${t('shop.payTo')} · ${order.currency}</p>
+          <div class="address-row">
+            <code class="address-value" dir="ltr">${order.address}</code>
+            <button class="btn btn-sm btn-outline" type="button" data-copy-text="${order.address}">${t('shop.copyAddress')}</button>
+          </div>
+          <p class="muted">${t('shop.payToHint', { amount: order.amount, currency: order.currency })}</p>
+        </div>
+        <div class="order-actions">
+          ${
+            paid
+              ? html`<p class="alert alert-success">${t('shop.paidNotice')}</p>
+                  <a class="btn btn-primary" href="${ctx.cms.orderDownloadUrl(order.token)}" download>${t('shop.download')}</a>`
+              : html`<p class="alert alert-info">${t('shop.pendingNotice')}</p>`
+          }
+          <button class="btn btn-outline" type="button" data-copy-link data-copy-toast="order">${t('shop.copyOrderLink')}</button>
+          <p class="muted small">${t('shop.orderLinkHint')}</p>
+        </div>
+        ${order.tx_hash ? html`<p class="order-tx"><span class="muted">${t('shop.txHash')}:</span> <code dir="ltr">${order.tx_hash}</code></p>` : ''}
+      </div>
+    </section>`;
+  return {
+    html: siteLayout(ctx, pages, content),
+    seo: {
+      title: t('shop.orderSeoTitle', { site: ctx.settings.site_title }),
+      description: t('shop.orderTitle'),
+      path: `/order/${order.token}`,
+      type: 'website',
+      noindex: true,
+    },
+  };
+}
+
 export async function buildNotFoundView(
   ctx: AppContext,
   message?: string,
@@ -783,6 +1031,18 @@ export async function renderCategory(root: HTMLElement, ctx: AppContext, route: 
 
 export async function renderTag(root: HTMLElement, ctx: AppContext, route: ParsedRoute): Promise<void> {
   applyView(root, ctx, await buildTagView(ctx, route.segments[1] ?? '', route));
+}
+
+export async function renderStore(root: HTMLElement, ctx: AppContext): Promise<void> {
+  applyView(root, ctx, await buildStoreView(ctx));
+}
+
+export async function renderProduct(root: HTMLElement, ctx: AppContext, route: ParsedRoute): Promise<void> {
+  applyView(root, ctx, await buildProductView(ctx, route.segments[1] ?? ''));
+}
+
+export async function renderOrder(root: HTMLElement, ctx: AppContext, route: ParsedRoute): Promise<void> {
+  applyView(root, ctx, await buildOrderView(ctx, route.segments[1] ?? ''));
 }
 
 export async function renderNotFound(root: HTMLElement, ctx: AppContext, message?: string): Promise<void> {

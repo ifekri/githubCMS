@@ -7,7 +7,7 @@ import { buildPath } from '../lib/router.ts';
 import { toast } from '../lib/toast.ts';
 import { emptyState, statusBadge } from './components.ts';
 
-export type AdminSection = 'dashboard' | 'posts' | 'pages' | 'categories' | 'media' | 'settings';
+export type AdminSection = 'dashboard' | 'posts' | 'pages' | 'categories' | 'products' | 'orders' | 'addresses' | 'media' | 'settings';
 
 export function adminLayout(
   ctx: AppContext,
@@ -25,6 +25,9 @@ export function adminLayout(
     { key: 'posts', href: buildPath('/admin/posts'), label: t('admin.posts') },
     { key: 'pages', href: buildPath('/admin/pages'), label: t('admin.pages') },
     { key: 'categories', href: buildPath('/admin/categories'), label: t('admin.categories') },
+    { key: 'products', href: buildPath('/admin/products'), label: t('admin.products') },
+    { key: 'orders', href: buildPath('/admin/orders'), label: t('admin.orders') },
+    { key: 'addresses', href: buildPath('/admin/addresses'), label: t('admin.addresses') },
     { key: 'media', href: buildPath('/admin/media'), label: t('admin.media') },
     { key: 'settings', href: buildPath('/admin/settings'), label: t('admin.settings') },
   ];

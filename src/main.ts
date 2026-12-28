@@ -12,8 +12,25 @@ import type { Settings } from './types.ts';
 import { adminLayout, bindAdminChrome, renderDashboard } from './views/admin.ts';
 import { renderCategoryEditor, renderCategoryList, renderMediaList, renderSettings } from './views/admin-misc.ts';
 import { renderPageEditor, renderPageList, renderPostEditor, renderPostList } from './views/admin-posts.ts';
+import {
+  renderAddressEditor,
+  renderAddressList,
+  renderOrderList,
+  renderProductEditor,
+  renderProductList,
+} from './views/admin-shop.ts';
 import { renderLogin } from './views/login.ts';
-import { renderCategory, renderHome, renderNotFound, renderPost, renderStaticPage, renderTag } from './views/site.ts';
+import {
+  renderCategory,
+  renderHome,
+  renderNotFound,
+  renderOrder,
+  renderPost,
+  renderProduct,
+  renderStaticPage,
+  renderStore,
+  renderTag,
+} from './views/site.ts';
 
 const root = document.getElementById('app') as HTMLElement;
 
@@ -176,6 +193,17 @@ async function boot(): Promise<void> {
           if (seg.length === 3 && seg[2] === 'new') return await renderCategoryEditor(root, ctx);
           if (seg.length === 3) return await renderCategoryEditor(root, ctx, seg[2]);
         }
+        if (seg[1] === 'products') {
+          if (seg.length === 2) return await renderProductList(root, ctx, route);
+          if (seg.length === 3 && seg[2] === 'new') return await renderProductEditor(root, ctx);
+          if (seg.length === 3) return await renderProductEditor(root, ctx, seg[2]);
+        }
+        if (seg[1] === 'addresses') {
+          if (seg.length === 2) return await renderAddressList(root, ctx);
+          if (seg.length === 3 && seg[2] === 'new') return await renderAddressEditor(root, ctx);
+          if (seg.length === 3) return await renderAddressEditor(root, ctx, seg[2]);
+        }
+        if (seg[1] === 'orders' && seg.length === 2) return await renderOrderList(root, ctx, route);
         if (seg[1] === 'media' && seg.length === 2) return await renderMediaList(root, ctx);
         if (seg[1] === 'settings' && seg.length === 2) return await renderSettings(root, ctx);
         renderAdminNotFound(ctx);
@@ -187,6 +215,9 @@ async function boot(): Promise<void> {
       if (seg[0] === 'page' && seg.length === 2) return await renderStaticPage(root, ctx, route);
       if (seg[0] === 'category' && seg.length === 2) return await renderCategory(root, ctx, route);
       if (seg[0] === 'tag' && seg.length === 2) return await renderTag(root, ctx, route);
+      if (seg[0] === 'store' && seg.length === 1) return await renderStore(root, ctx);
+      if (seg[0] === 'product' && seg.length === 2) return await renderProduct(root, ctx, route);
+      if (seg[0] === 'order' && seg.length === 2) return await renderOrder(root, ctx, route);
       await renderNotFound(root, ctx);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {

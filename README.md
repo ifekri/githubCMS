@@ -180,11 +180,18 @@ npm run api   # http://localhost:8787 — اختیاری؛ تولید روی Neo
 | `GET /media/:id` | کاربر | وضعیت و اطلاعات یک تصویر (`pending` / `ready` / `failed`) |
 | `POST /media` | کاربر | آپلود خام تصویر؛ هدرهای `Content-Type` (JPEG/PNG/WebP/GIF/AVIF) و `X-File-Name`؛ خروجی `201` با رکورد `pending` |
 | `DELETE /media/:id` | کاربر | حذف رکورد و اشیای باکت (`204`) |
+| `POST /products/file` | کاربر | آپلود فایل محصول در باکت خصوصی `files` (`Content-Type`، `X-File-Name`، حداکثر ۲۵MB) |
+| `POST /orders` | عمومی | ثبت سفارش؛ انتخاب تصادفی یک آدرس فعال هم‌ارز محصول؛ خروجی شامل `token` |
+| `GET /orders/:token` | عمومی | مشاهده سفارش با توکن |
+| `GET /orders/:token/download` | عمومی | دانلود فایل فقط پس از `status = paid` (وگرنه `403 payment_required`) |
+| `GET /orders` | کاربر | فهرست سفارش‌ها (`status`, `q`, `limit`, `offset`) |
+| `PATCH /orders/:id` | کاربر | تأیید پرداخت (`status: paid|pending`, `tx_hash`) |
 
-`:name` یکی از `posts`، `pages`، `categories` است.
+`:name` یکی از `posts`، `pages`، `categories`، `products`، `crypto_addresses` است.
+`products` برای کاربر ناشناس فقط `published` را برمی‌گرداند و `file_key` را حذف می‌کند؛ `crypto_addresses` فقط برای کاربر احرازشده قابل دسترسی است. آدرس کیف پول بر اساس ارز (`BTC`/`TRX`/`ETH`) اعتبارسنجی و یکتا می‌شود (`409 address_exists`).
 \* برای `posts` و `pages`، کاربر ناشناس فقط رکوردهای `published` را می‌بیند. تلاش برای نوشتن بدون توکن معتبر → `401`. نامک تکراری → `409` (`slug_taken`). خطای اعتبارسنجی → `422` با جزئیات در `fields`. حجم بدنه JSON حداکثر ۱MB و حجم تصویر حداکثر ۵MB است (`413`).
 
-**جداول پایگاه‌داده:** `users`, `categories`, `posts`, `pages`, `settings`, `media` — مایگریشن idempotent است (`CREATE TABLE IF NOT EXISTS` و `ADD COLUMN IF NOT EXISTS` برای ستون‌های جدید سئو و ایندکس GIN برچسب‌ها).
+**جداول پایگاه‌داده:** `users`, `categories`, `posts`, `pages`, `settings`, `media`, `products`, `crypto_addresses`, `orders` — مایگریشن idempotent است (`CREATE TABLE IF NOT EXISTS` و `ADD COLUMN IF NOT EXISTS` برای ستون‌های جدید سئو و ایندکس GIN برچسب‌ها).
 
 ---
 
@@ -211,6 +218,7 @@ npm run build       # typecheck + ساخت dist/
 - تابع `cms` از `server/neon/cms.ts` با متغیرهای `JWT_SECRET` (اجباری) و `CORS_ORIGIN`
 - تابع `media` از `server/neon/media.ts` با `externalPackages: ["sharp"]` (Neon نسخه `linux-arm64 glibc` را در زمان دیپلوی کنار باندل قرار می‌دهد)
 - باکت `media` با دسترسی `public_read`
+- باکت `files` با دسترسی `private` (فایل‌های محصول؛ فقط از مسیر دانلود پس از پرداخت سرو می‌شوند)
 - Trigger `media-on-upload` از نوع `storage_object_created` با `prefix: "originals/"` و `functionPath: "/process"`
 
 ```bash
